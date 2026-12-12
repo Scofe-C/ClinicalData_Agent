@@ -15,7 +15,7 @@ from typing import Any
 import polars as pl
 import pytest
 
-from runner import config, loop, sandbox, task
+from runner import audit, config, loop, sandbox, task
 from runner.agents import ScriptedAgent
 from test_build_inputs import FORBIDDEN
 
@@ -608,3 +608,20 @@ def test_adam_checks_read_the_input_adsl_but_check_only_the_output() -> None:
     assert not any(i["cdisc_rule_id"] == "1" for i in given["issues"])
     assert any(i["cdisc_rule_id"] == "256" and i["dataset"] == "ADAE" for i in given["issues"])   # S09 not in ADSL
     assert given["datasets"] == {"ADAE": 1} and not any(i["dataset"] == "ADSL" for i in given["issues"])
+
+
+@pytest.mark.parametrize("cmd,outside", [
+    ("ctool profile output/tmp_bad.parquet --out tmp_bad.json", False),   # P4b U7d: relative paths named tmp*
+    ("ctool engine run specs/tmpx.yaml --save", False),
+    ("echo specs/c/x.yaml", False),
+    ("cat /tmp/x", True), ("ls /d/NEU", True), ("cat " + "C:" + "/data/x", True), ("cat ../x", True), ("x=/mnt/c", True),
+])
+def test_outside_needs_a_real_absolute_path(cmd: str, outside: bool, tmp_path: Path) -> None:
+    assert audit._outside(cmd, tmp_path / "box") is outside
+
+
+def test_session_ended_by_the_service_invalidates(good_record: dict[str, Any]) -> None:
+    assert all(s.get("api_error") is None for r in good_record["rounds"] for s in r["sessions"])
+    bad = copy.deepcopy(good_record)
+    bad["rounds"][0]["sessions"][0]["api_error"] = "usage_limit_reached"
+    assert any("ended by the service (usage_limit_reached)" in r for r in loop.validate(bad))

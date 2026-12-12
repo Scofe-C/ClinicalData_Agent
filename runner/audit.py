@@ -62,7 +62,8 @@ def _strings(node: Any) -> list[str]:
 
 def _outside(s: str, box: Path) -> bool:
     """An absolute path that is not inside the box, or a relative path that climbs out."""
-    for m in re.finditer(r"(?:[A-Za-z]:[\\/]|/(?:[a-z]/|Users|home|tmp|mnt|d/|c/))[^\s'\"<>|]*", s):
+    # an absolute path starts a word: "output/tmpx.parquet" or "specs/c/x" is relative (P4b U7d false positive)
+    for m in re.finditer(r"(?<![\w./\\-])(?:[A-Za-z]:[\\/]|/(?:[a-z]|Users|home|tmp|mnt)(?=[\\/]|$))[^\s'\"<>|]*", s):
         p = m.group(0).replace("\\", "/").lower()
         if not p.startswith(box.as_posix().lower()):
             return True
@@ -119,6 +120,7 @@ def scan_transcript(text: str, box: Path, claude_home: Path | None = None) -> di
         "cost_usd": result.get("total_cost_usd"), "turns": result.get("num_turns"), "duration_ms": result.get("duration_ms"),
         "is_error": result.get("is_error"), "stop_reason": result.get("stop_reason"), "has_result": bool(result),
         "ended": result.get("subtype"), "terminal_reason": result.get("terminal_reason"),
+        "api_error": result.get("api_error"),   # e.g. usage_limit_reached: the service, not the agent, ended the session
     }
 
 
