@@ -18,7 +18,7 @@
 
 ## Events
 - **Scheduled:** every distinct (VISITNUM, VISIT) in SV except unscheduled visits becomes a scheduled event `SE.V<visitnum>`. This includes telephone and ECG visits with decimal numbers.
-- **Unscheduled:** visits named "UNSCHEDULED …" become repeats of `SE.UNSCHED`, numbered in subject date order. Their VISITNUM is left to stage 1 (trap S04).
+- **Unscheduled:** visits named "UNSCHEDULED …" become repeats of `SE.UNSCHED`, numbered in subject date order. Their VISITNUM is carried by the EDC item `IT.VISIT.UNSVISNUM` (owner ruling P2 U2, D-008); trap S04 is injected in P3.
 - **Subject key:** SubjectKey = `SITEID-SUBJID`. USUBJID is derived in stage 1.
 
 ## Values
@@ -52,6 +52,6 @@
 - **Reproduction (pool80):** joined back onto the pool, every table reproduces its variables with 0 differences: VISITDY in SV/EX/VS; VSTEST, VSSTRESU, VSTPTNUM, VSELTM, VSTPTREF; SUPPAE/SUPPDM QLABEL, QORIG, QEVAL, IDVAR.
 
 ## Verification (pool80, 2026-12-11)
-- **Lossless.** Read back with `yamaa.read_odm` and compared with the pool: 47 variables, 31957 ItemData, **0 mismatches, 0 unclaimed items, 0 uncovered cells**.
-- **Deterministic.** A rebuild gives the same sha256.
+- **Lossless.** Read back with `yamaa.read_odm` and compared with the pool: 48 variables, 31988 ItemData (after P2 U2/U3), **0 mismatches, 0 unclaimed items, 0 uncovered cells**.
+- **Deterministic.** Rebuilds in separate processes give the same sha256, and so does the pool with every dataset's rows reversed. ItemDef order follows the design. Before the P2 U4 fix, polars `group_by` order leaked into ItemDef order and about 1 build in 3 differed (KNOWLEDGE K56).
 - **Shape.** 80 subjects, 20 scheduled events, 31 unscheduled visit instances.

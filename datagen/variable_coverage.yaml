@@ -1,0 +1,98 @@
+# JUDGE-SIDE. Basis of every pool80 SDTM variable that is not an ODM item (P2 gate: "every derived
+# variable has a ruling or is excluded"). Variables carried by ODM items (datagen/odm_design.yaml,
+# including the VS test code) are covered automatically. datagen.build_inputs checks that every pool
+# column is covered, that `empty` columns are all missing, that `excluded` columns are in
+# datagen/zero_diff_scope.yaml, and that every cited ruling exists.
+#
+# basis: D-xxx      sponsor ruling in pipeline/decisions
+#        IG         SDTMIG standard derivation (study day: --DY from RFSTDTC, no day 0)
+#        unruled    deliberately left to the agent (ASK; see datagen/decision_audit.yaml)
+#        excluded   outside the zero-diff scope
+#        empty      all missing in the pool
+version: 1
+all_datasets:
+  STUDYID: D-001
+  DOMAIN: D-001
+  USUBJID: D-001
+datasets:
+  dm:
+    SUBJID: D-001
+    AGEU: D-001
+    RFSTDTC: unruled
+    RFXSTDTC: D-002
+    RFXENDTC: D-002
+    RFENDTC: D-003
+    RFPENDTC: excluded
+    DTHFL: D-004
+    ARMNRS: D-005
+    ACTARMCD: D-005
+    ACTARM: D-005
+    DMDY: IG
+    RFICDTC: empty
+    ACTARMUD: empty
+  ae:
+    AESEQ: D-007
+    AESTDY: IG
+    AEENDY: IG
+    AEACN: empty
+    AELLTCD: empty
+    AEPTCD: empty
+    AEHLTCD: empty
+    AEHLGTCD: empty
+    AEBDSYCD: empty
+    AESOCCD: empty
+  suppae:
+    RDOMAIN: D-011
+    IDVAR: D-011
+    IDVARVAL: D-011
+    QNAM: D-011
+    QLABEL: D-011
+    QVAL: D-011
+    QORIG: D-011
+    QEVAL: D-011
+  suppdm:
+    RDOMAIN: D-012
+    IDVAR: D-012
+    IDVARVAL: D-012
+    QNAM: D-012
+    QLABEL: D-012
+    QVAL: D-012
+    QORIG: D-012
+    QEVAL: D-012
+  ex:
+    EXSEQ: D-007
+    EXTRT: D-006
+    EXDOSU: D-006
+    EXDOSFRM: D-006
+    EXDOSFRQ: D-006
+    EXROUTE: D-006
+    VISITNUM: D-008
+    VISIT: D-008
+    VISITDY: D-008
+    EXSTDY: IG
+    EXENDY: IG
+  ds:
+    DSSEQ: D-007
+    VISITNUM: D-008
+    VISIT: D-008
+    DSSTDY: IG
+  sv:
+    VISITNUM: D-008
+    VISIT: D-008
+    VISITDY: D-008
+    SVENDTC: D-008
+  vs:
+    VSSEQ: D-007
+    VSTEST: D-013
+    VSSTRESN: D-009
+    VSSTRESC: D-009
+    VSSTRESU: D-009
+    VSBLFL: D-010
+    VISITNUM: D-008
+    VISIT: D-008
+    VISITDY: D-008
+    VSTPTNUM: D-013
+    VSELTM: D-013
+    VSTPTREF: D-013
+    VSDY: IG
+    VSSTAT: empty

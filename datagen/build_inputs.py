@@ -47,6 +47,10 @@ RULED_QNAMS = ("AETRTEM", "COMPLT8", "COMPLT16", "COMPLT24")
 # Study constants a ruling points to (D-006).
 CONSTANTS = (("ex", "EXDOSU"), ("ex", "EXDOSFRM"), ("ex", "EXDOSFRQ"), ("ex", "EXROUTE"))
 VISITDY_SOURCES = ("sv", "ex", "vs")
+COVERAGE = Path(__file__).with_name("variable_coverage.yaml")
+ZERO_DIFF = Path(__file__).with_name("zero_diff_scope.yaml")
+DECISIONS = ROOT / "pipeline" / "decisions"
+BASES = {"IG", "unruled", "excluded", "empty"}
 
 
 class InputsError(RuntimeError):
@@ -151,6 +155,36 @@ def tables_markdown(tables: dict[str, pl.DataFrame]) -> str:
     return "\n".join(out).rstrip() + "\n"
 
 
+# --------------------------------------------------------------------------- coverage (P2 gate)
+def coverage(sdtm: dict[str, pl.DataFrame], design: dict[str, Any], cov: dict[str, Any],
+             zero_diff: dict[str, Any], rulings: set[str]) -> dict[str, Any]:
+    """Every pool column needs a basis: an ODM item, a ruling, IG, unruled, excluded or empty (values-free)."""
+    odm: dict[str, set[str]] = {}
+    for f in design["forms"]:
+        specs = f.get("items", []) + f.get("group_items", []) + f.get("test_items", [])
+        vs = {v for i in specs for v in (i["var"], i.get("decode_var")) if v}
+        odm.setdefault(f["domain"], set()).update(vs | ({f["test_var"]} if f.get("test_var") else set()))
+    excluded = {(e.get("dataset"), e["column"]) for e in zero_diff.get("ignore_columns", [])}
+    problems: list[str] = []
+    counts: dict[str, int] = {}
+    for ds, df in sorted(sdtm.items()):
+        explicit = {**cov.get("all_datasets", {}), **cov.get("datasets", {}).get(ds, {})}
+        for col in df.columns:
+            basis = explicit.get(col) or ("ODM" if col in odm.get(ds, set()) else None)
+            if basis is None:
+                problems.append(f"{ds}.{col}: no basis")
+                continue
+            if basis not in BASES | {"ODM"} and basis not in rulings:
+                problems.append(f"{ds}.{col}: cites unknown ruling {basis}")
+            if basis == "empty" and df[col].null_count() != df.height:
+                problems.append(f"{ds}.{col}: marked empty but has values")
+            if basis == "excluded" and not ({(ds, col), (None, col)} & excluded):
+                problems.append(f"{ds}.{col}: marked excluded but not in zero_diff_scope.yaml")
+            key = "D-xxx" if basis.startswith("D-") else basis
+            counts[key] = counts.get(key, 0) + 1
+    return {"columns_by_basis": dict(sorted(counts.items())), "problems": problems}
+
+
 # --------------------------------------------------------------------------- run
 def build(ref: Path, design_path: Path = bo.DESIGN) -> dict[str, Any]:
     design = yaml.safe_load(design_path.read_text(encoding="utf-8"))
@@ -158,6 +192,11 @@ def build(ref: Path, design_path: Path = bo.DESIGN) -> dict[str, Any]:
     pool_manifest = ref / "pool80" / "MANIFEST.json"
     if not pool_manifest.is_file():
         raise InputsError("pool80/MANIFEST.json is missing (run datagen.adapt_reference)")
+    cov = coverage(sdtm, design, yaml.safe_load(COVERAGE.read_text(encoding="utf-8")),
+                   yaml.safe_load(ZERO_DIFF.read_text(encoding="utf-8")),
+                   {p.stem for p in DECISIONS.glob("D-*.yaml")})
+    if cov["problems"]:
+        raise InputsError("variable coverage: " + "; ".join(cov["problems"]))
     plan = bo.make_plan(sdtm, design)
     inputs = ref / "inputs"
     odm_path = inputs / "odm" / "snapshot.xml"
@@ -205,6 +244,7 @@ def build(ref: Path, design_path: Path = bo.DESIGN) -> dict[str, Any]:
         "tables": {n: {"rows": df.height, "columns": df.columns} for n, df in tables.items()},
         "annotated_items": len(ann),
         "reproduction": reproduction(sdtm, tables, prefix),
+        "coverage": cov["columns_by_basis"],
     }
 
 
@@ -217,6 +257,10 @@ def main(argv: list[str] | None = None) -> int:
         log.error("%s", e)
         return 1
     print(json.dumps(summary, indent=1))
+    differ = [k for k, v in summary["reproduction"].items() if v["differ"]]
+    if differ:
+        log.error("design tables do not reproduce: %s", ", ".join(differ))
+        return 1
     return 0
 
 

@@ -76,12 +76,12 @@ Writing: one fact per sentence. Plain words first, technical term in parentheses
 ## Agents
 | Agent | Reads | Writes | Must not read |
 |---|---|---|---|
-| `sdtm-mapper` | ODM, aCRF, rules, decisions, tool output | stage 1 specs, review cards, `agent/memory/`, `agent/proposals/` | reference, ledger |
+| `sdtm-mapper` | ODM snapshot, blank CRF or aCRF (A/B arm), design tables, rules, decisions, tool output | stage 1 specs, review cards, `agent/memory/`, `agent/proposals/` | reference, ledger |
 | `adam-deriver` | SDTM output, SAP extract, rules, decisions, tool output | stage 2 specs, review cards, memory, proposals | reference, ledger |
 | `knowledge-lookup` | `pipeline/standards/`, public spec examples, decisions | returns excerpts with source only | reference, ledger, target study spec |
 | `judge` | everything incl. reference + ledger | attribution in `experiments/<run_id>/` | — (never writes specs) |
 
-Isolation: each run executes in a fresh copy containing only allowed inputs, plus `permissions.deny` in `.claude/settings.json`. Agents see standards only through `pipeline/standards/excerpts/`.
+Isolation: each run executes in a fresh copy containing only allowed inputs (stage-1 inputs: the files `$REFERENCE_DIR/inputs/MANIFEST.json` lists for the run's arm; ADR 0006), plus `permissions.deny` in `.claude/settings.json`. Agents see standards only through `pipeline/standards/excerpts/`.
 Agents see data **profiles** by default (distributions, outliers, sample rows), not full datasets.
 Agent prompts are plain markdown; tools are plain Python CLIs. Nothing Claude-Code-specific in tool logic, so the platform can move later.
 
@@ -118,6 +118,8 @@ uv run python -m tools.engine check|run <spec>
 uv run --env-file .env python -m datagen.fetch_reference [--lock]   # reference data -> $REFERENCE_DIR
 uv run --env-file .env python -m tools.core install|validate <dir> -s sdtmig -v 3-4 --out <report>
 uv run --env-file .env python -m datagen.adapt_reference           # adaptations + pool80 (judge-side)
+uv run --env-file .env python -m datagen.build_odm                 # pool80 -> inputs/odm/snapshot.xml (+ lossless check)
+uv run --env-file .env python -m datagen.build_inputs              # CRF, aCRF, design tables, inputs MANIFEST, coverage gate
 uv run python -m eval.diff <out> <ref>                                    (planned, P4)
 uv run python -m runner --config experiments/<cfg>.yaml                    (planned, P4)
 uv run python -m tools.parity collect|compare ...                          # Windows/Linux parity (ADR 0002)
@@ -134,4 +136,5 @@ uv run pytest
 
 ## Pointers
 - Trap catalog: `docs/experiment/trap-catalog.md`
+- Stage-1 inputs (ODM, CRF/aCRF, design tables) and what agents may see: `docs/experiment/odm-design.md`, ADR 0006.
 - Target standards: SDTMIG v3.4, ADaMIG v1.3. Reference source (pharmaverse, CDISC pilot) declares SDTMIG 3.1.2 / ADaM 2.1; gaps and owner-approved adaptations: `docs/experiment/reference-gap-report.md`, ADR 0005.

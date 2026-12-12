@@ -217,3 +217,32 @@ columns:
     r = yamaa.spec("spec.yaml").run()
     assert r.status == "succeeded", r.issues.to_pylist()
     assert {row["VISITNUM"]: row["VISITDY"] for row in r.output.to_pylist()} == {1.0: -7.0, 3.0: 1.0, 3.1: None}
+
+
+def _cov(extra_cols: dict, cov: dict, rulings=frozenset({"D-001"})) -> list[str]:
+    design = yaml.safe_load(bo.DESIGN.read_text(encoding="utf-8"))
+    sdtm = {"dm": pl.DataFrame({"USUBJID": ["A"], "SEX": ["F"], **extra_cols})}
+    zd = {"ignore_columns": [{"dataset": "dm", "column": "RFPENDTC"}]}
+    return bi.coverage(sdtm, design, cov, zd, set(rulings))["problems"]
+
+
+def test_coverage_accepts_odm_ruling_and_bases() -> None:
+    cov = {"all_datasets": {"USUBJID": "D-001"},
+           "datasets": {"dm": {"RFICDTC": "empty", "RFPENDTC": "excluded", "DMDY": "IG"}}}
+    cols = {"RFICDTC": pl.Series([None], dtype=pl.String), "RFPENDTC": ["2014-01-01"], "DMDY": [1]}
+    assert _cov(cols, cov) == []
+
+
+def test_coverage_refuses_gaps() -> None:
+    cov = {"all_datasets": {"USUBJID": "D-001"},
+           "datasets": {"dm": {"RFICDTC": "empty", "DTHFL": "D-099", "RFENDTC": "excluded"}}}
+    problems = _cov({"RFICDTC": ["2014-01-01"], "DTHFL": ["Y"], "RFENDTC": ["x"], "NEWVAR": ["x"]}, cov)
+    assert problems == ["dm.RFICDTC: marked empty but has values", "dm.DTHFL: cites unknown ruling D-099",
+                        "dm.RFENDTC: marked excluded but not in zero_diff_scope.yaml", "dm.NEWVAR: no basis"]
+
+
+def test_real_coverage_file_cites_existing_rulings() -> None:
+    cov = yaml.safe_load(bi.COVERAGE.read_text(encoding="utf-8"))
+    have = {p.stem for p in bi.DECISIONS.glob("D-*.yaml")}
+    cited = {b for d in [cov["all_datasets"], *cov["datasets"].values()] for b in d.values()} - bi.BASES
+    assert cited <= have and have <= cited  # every ruling is used somewhere
