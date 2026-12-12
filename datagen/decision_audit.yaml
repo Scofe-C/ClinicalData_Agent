@@ -61,3 +61,10 @@ decisions:
   D-013:
     evidence: VSTEST, VSSTRESU 100% (n=7584); VSTPTNUM, VSELTM, VSTPTREF 100% (n=6297 with a timepoint); datagen.build_inputs reproduction on pool80, 2026-12-11. VSSTRESU null without a result, from 8 not-done records in test80 (P3 U2); both pools 0 differences after the amendment
     related_traps: []
+official_sources:   # P3 U3 check of the public pilot documents (CDISC pilot SDTM define.xml; pharmaversesdtm v1.5.0 sources)
+  note: pharmaverse data-raw scripts only read the pilot XPT files; the reference data itself is the ground truth
+  D-010: "define.xml VS.VSBLFL comment: If VISIT=\"BASELINE\" then VSBLFL=\"Y\" (matches the ruling)"
+  D-011: "define.xml SUPPAE QNAM TRTEMFL, origin Derived, comment 'see SAP'; partial-date handling not documented (rule from the data)"
+  D-012: "define.xml SUPPDM COMPLT8/16/24 and EFFICACY, origin Derived, comment 'see SAP'"
+  D-009: "define.xml says only 'VSORRES converted to standard unit'; no factor documented (0.4536 from the data)"
+  not_checked: the pilot SAP and SDRG (candidates for the P4 SAP extract)

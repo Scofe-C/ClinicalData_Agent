@@ -105,3 +105,14 @@ At most one trap per subject per chain. Chains come from the rulings' inputs and
 - pool80 corrections to the table above:
   - C15 is natural in 1 subject.
   - H09 has 0 natural CT cases. Lower-case units such as mmHg are CT as written. 20 free-text values with spaces (DSSPID) are PASS.
+
+## Expected outputs: reference derivation (P3 U3)
+- `datagen/reference_derive.py` rebuilds every stage-1 SDTM variable in the zero-diff scope from the **collected view** only:
+  - the ODM items;
+  - the structural keys an agent also has (subject, visit event, VS test code, CRF line order);
+  - the agent's design tables;
+  - the frozen study codelists.
+- It applies D-001 to D-013, the SDTMIG study-day formula, the C02 default (RFSTDTC = first dose) and RACE from the check-boxes.
+- **Gate:** the comparison with the reference is cell by cell, plus record sets for SUPP. Result: **0 differences on both clean pools** (pool80: 8 datasets, 9451 rows; test80: 8 datasets, 10041 rows).
+- On trap variants (P3 U4) the same code, run on the trapped collected values, gives the expected SDTM.
+- **Ground truth.** It is the reference data, not a published spec. The public pilot define.xml documents VSBLFL (as ruled). It refers AETRTEM, COMPLT* and EFFICACY to the SAP and gives no unit factors (`datagen/decision_audit.yaml` → `official_sources`).
