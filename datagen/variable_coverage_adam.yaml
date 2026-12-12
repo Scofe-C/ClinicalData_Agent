@@ -1,0 +1,69 @@
+# JUDGE-SIDE. Basis of every reference ADaM variable (stage 2, P4b U5): the stage-2 analogue of
+# variable_coverage.yaml. datagen.reference_derive_adam checks that every reference column is covered,
+# that `SDTM` columns exist in the SDTM input, that `excluded` columns are in zero_diff_scope.yaml and
+# that every cited ruling exists.
+#
+# basis: D-xxx      sponsor ruling in pipeline/decisions
+#        SDTM       copied from the same-named SDTM variable
+#        IG         ADaMIG definition (TRTxxP planned = ARM, TRTxxA actual = ACTARM)
+#        excluded   outside the zero-diff scope
+version: 1
+datasets:
+  adsl:
+    STUDYID: SDTM
+    USUBJID: SDTM
+    SUBJID: SDTM
+    SITEID: SDTM
+    COUNTRY: SDTM
+    RFSTDTC: SDTM
+    RFENDTC: SDTM
+    RFXSTDTC: SDTM
+    RFXENDTC: SDTM
+    RFPENDTC: excluded
+    DTHDTC: SDTM
+    DTHFL: SDTM
+    DMDTC: SDTM
+    DMDY: SDTM
+    AGE: SDTM
+    AGEU: SDTM
+    SEX: SDTM
+    RACE: SDTM
+    ETHNIC: SDTM
+    ARM: SDTM
+    ARMCD: SDTM
+    ACTARM: SDTM
+    ACTARMCD: SDTM
+    RFICDTC: SDTM
+    BRTHDTC: SDTM
+    ARMNRS: SDTM
+    ACTARMUD: SDTM
+    TRT01P: IG
+    TRT01A: IG
+    TRTSDTM: D-014
+    TRTSTMF: D-014
+    TRTSDT: D-014
+    TRTEDTM: D-015
+    TRTETMF: D-015
+    TRTEDT: D-015
+    TRTDURD: D-015
+    SCRFDT: D-016
+    EOSDT: D-016
+    EOSSTT: D-016
+    FRVDT: D-016
+    RANDDT: D-016
+    SAFFL: D-016
+    AGEGR1: D-017
+    RACEGR1: D-017
+    REGION1: D-017
+    LSTALVDT: excluded
+    DTHDT: D-018
+    DTHDTF: D-018
+    DTHADY: D-018
+    LDDTHELD: D-018
+    LDDTHGR1: D-018
+    DTH30FL: D-018
+    DTHA30FL: D-018
+    DTHB30FL: D-018
+    DTHCAUS: D-018
+    DTHDOM: D-018
+    DTHCGR1: D-018

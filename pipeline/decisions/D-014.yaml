@@ -1,0 +1,6 @@
+id: D-014
+question: "How are the ADSL treatment start variables (TRTSDTM, TRTSTMF, TRTSDT) derived?"
+ruling: >-
+  A dose is an EX record with EXDOSE > 0, or with EXDOSE = 0 when EXTRT is PLACEBO. TRTSDTM is the start date-time of the first dose, ordered by start date-time and then EXSEQ. EXSTDTC with a complete date and a missing time gets the missing time parts as 00; TRTSTMF is H when the hour was imputed, M when the minute was, S when the second was, null when nothing was. An EXSTDTC without a complete date gives no start date-time. TRTSDT is the date part of TRTSDTM.
+who: owner
+date: 2026-12-12

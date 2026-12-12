@@ -1,0 +1,6 @@
+id: D-018
+question: "How are the ADSL death variables derived?"
+ruling: >-
+  DTHDT is DTHDTC as a date; a missing day is imputed as 01 (DTHDTF = D) and a missing month as January (DTHDTF = M). DTHADY = DTHDT - TRTSDT + 1. LDDTHELD = DTHDT - TRTEDT. LDDTHGR1 is "<= 30" when LDDTHELD <= 30 and "> 30" when LDDTHELD > 30; DTH30FL = Y and DTHA30FL = Y on those records respectively, otherwise null. DTHB30FL = Y when DTHDT <= TRTSDT + 30 days, otherwise null. DTHCAUS is the AEDECOD of the subject's first AE by AESEQ with AEOUT = FATAL (DTHDOM = AE); without one, the DSTERM of a DS record with DSDECOD = DEATH whose DSTERM contains "DEATH DUE TO" (DTHDOM = DS). DTHCGR1 is ADVERSE EVENT when DTHDOM = AE, PROGRESSIVE DISEASE when DTHCAUS contains PROGRESSIVE DISEASE or DISEASE RELAPSE, OTHER for any other cause, null without a cause.
+who: owner
+date: 2026-12-12

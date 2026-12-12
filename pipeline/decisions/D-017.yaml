@@ -1,0 +1,6 @@
+id: D-017
+question: "What are the ADSL grouping variables AGEGR1, RACEGR1 and REGION1?"
+ruling: >-
+  AGEGR1: "<18" when AGE < 18, "18-64" when 18 <= AGE <= 64, ">64" when AGE > 64, "Missing" when AGE is missing. RACEGR1: "White" when RACE = WHITE, "Non-white" for any other non-missing RACE, "Missing" otherwise. REGION1: "NA" when COUNTRY is CAN or USA, "RoW" for any other non-missing COUNTRY, "Missing" otherwise.
+who: owner
+date: 2026-12-12

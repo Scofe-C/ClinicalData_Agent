@@ -1,0 +1,9 @@
+# Pre-registration of the sealed stage-2 TEST ledger (P4b U5). Separate from test-ledger.lock (stage 1).
+# Verify: uv run --env-file .env python -m datagen.stage2_ledger --check   (match / mismatch only)
+# Re-frozen only by an owner-approved change.
+test_stage2_ledger_sha256: 463f44a1deed72750d7e4365f35bb78a174b2906bccfac23987765a327ea1496
+test_expected_adsl_sha256: 99997a9b91035663d8460b1be7d0ed44f0505104af9c62eb077378bb20bf08ae
+source datagen/stage2_ledger.py: ebcf5a2cc4fe7664cafb6342ede2178a83c8d2b9772b03064baf82df0d97ef11
+source datagen/reference_derive_adam.py: 9e5b6280cc2a7cbf2a4b5c7736c9176ef8a7fdba68c868b5bb36f55c565b60fa
+source datagen/variable_coverage_adam.yaml: cc233d0da672705a88e67c9e43662cab248b24c223f31d3031507944b165a4be
+source datagen/zero_diff_scope.yaml: 5c7f730d85fccb328544c200a0b4631a84085607dc330de55987b5e314cf3b09

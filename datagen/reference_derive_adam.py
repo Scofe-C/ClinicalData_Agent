@@ -42,6 +42,9 @@ DM_COPY = ["STUDYID", "USUBJID", "SUBJID", "SITEID", "COUNTRY", "RFSTDTC", "RFEN
            "DTHFL", "DMDTC", "DMDY", "AGE", "AGEU", "SEX", "RACE", "ETHNIC", "ARM", "ARMCD", "ACTARM", "ACTARMCD",
            "RFICDTC", "BRTHDTC", "ARMNRS", "ACTARMUD"]
 DTM = pl.Datetime("us")
+COVERAGE = Path(__file__).with_name("variable_coverage_adam.yaml")
+DECISIONS = Path(__file__).resolve().parents[1] / "pipeline" / "decisions"
+BASES = {"SDTM", "IG", "excluded"}
 
 
 class DeriveError(RuntimeError):
@@ -190,6 +193,30 @@ def check(ref_adam: dict[str, pl.DataFrame], derived: dict[str, pl.DataFrame], s
     return {"ok": ok, "datasets": res}
 
 
+def coverage_gaps(ref_adam: dict[str, pl.DataFrame], sdtm: dict[str, pl.DataFrame], scope: dict[str, Any],
+                  cov: dict[str, Any] | None = None) -> list[str]:
+    """Every reference ADaM column has a basis (K57, stage 2); returns the problems (empty = gate passes)."""
+    cov = cov if cov is not None else yaml.safe_load(COVERAGE.read_text(encoding="utf-8"))
+    rulings = {p.stem for p in DECISIONS.glob("D-*.yaml")}
+    excluded = {(e.get("dataset"), e["column"]) for e in scope.get("ignore_columns", [])}
+    gaps = []
+    for ds, cols in cov["datasets"].items():
+        if ds not in ref_adam:
+            continue
+        for c in ref_adam[ds].columns:
+            b = cols.get(c)
+            if b is None:
+                gaps.append(f"{ds}.{c}: no basis")
+            elif b == "SDTM" and c not in sdtm["dm"].columns:
+                gaps.append(f"{ds}.{c}: SDTM basis but not in DM")
+            elif b == "excluded" and (ds, c) not in excluded:
+                gaps.append(f"{ds}.{c}: excluded but not in zero_diff_scope.yaml")
+            elif b not in BASES and b not in rulings:
+                gaps.append(f"{ds}.{c}: cites {b}, which does not exist")
+        gaps += [f"{ds}.{c}: not a reference column" for c in cols if c not in ref_adam[ds].columns]
+    return gaps
+
+
 def derive(sdtm: dict[str, pl.DataFrame]) -> dict[str, pl.DataFrame]:
     return {"adsl": derive_adsl(sdtm)}
 
@@ -220,6 +247,9 @@ def run(ref: Path, pool: str) -> dict[str, Any]:
     sdtm = derive_pool(ref, pool)
     ref_adam = {p.stem: pl.read_parquet(p) for p in sorted((ref / pool / "adam").glob("*.parquet"))}
     scope = yaml.safe_load(rd.ZERO_DIFF.read_text(encoding="utf-8"))
+    gaps = coverage_gaps(ref_adam, sdtm, scope)
+    if gaps:
+        raise DeriveError(f"variable coverage: {gaps}")
     return {"pool": pool, **check(ref_adam, derive(sdtm), scope)}
 
 

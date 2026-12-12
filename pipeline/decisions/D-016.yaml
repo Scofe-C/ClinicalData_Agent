@@ -1,0 +1,6 @@
+id: D-016
+question: "How are the ADSL disposition and population variables (SCRFDT, EOSDT, EOSSTT, FRVDT, RANDDT, SAFFL) derived?"
+ruling: >-
+  Dates come from DSSTDTC and only when it is a complete date; no imputation. SCRFDT: the DSCAT = DISPOSITION EVENT record with DSDECOD = SCREEN FAILURE. EOSDT: the DISPOSITION EVENT record with any other DSDECOD. EOSSTT: COMPLETED when that DSDECOD is COMPLETED, null when it is SCREEN FAILURE, DISCONTINUED for any other value, ONGOING when the subject has no DISPOSITION EVENT. FRVDT: the DSCAT = OTHER EVENT record with DSDECOD = FINAL RETRIEVAL VISIT. RANDDT: the record with DSDECOD = RANDOMIZED. SAFFL = Y when the subject has at least one dose as defined in D-014, otherwise N.
+who: owner
+date: 2026-12-12

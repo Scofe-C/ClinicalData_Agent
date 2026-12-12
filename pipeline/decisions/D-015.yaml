@@ -1,0 +1,6 @@
+id: D-015
+question: "How are the ADSL treatment end variables (TRTEDTM, TRTETMF, TRTEDT, TRTDURD) derived?"
+ruling: >-
+  Doses as in D-014. TRTEDTM is the end date-time of the dose with the latest end date-time, ties broken by EXSEQ. EXENDTC with a complete date and a missing time gets the missing parts as 23, 59 and 59; TRTETMF follows the rule of TRTSTMF in D-014. TRTEDT is the date part of TRTEDTM. TRTDURD = TRTEDT - TRTSDT + 1 in days.
+who: owner
+date: 2026-12-12
