@@ -4,7 +4,9 @@
 # that every cited ruling exists.
 #
 # basis: D-xxx      sponsor ruling in pipeline/decisions
-#        SDTM       copied from the same-named SDTM variable
+#        SDTM       copied from the same-named SDTM variable (ADSL: DM; ADAE: AE)
+#        ADSL       merged from ADSL by USUBJID
+#        SAP        stated in pipeline/sap/extract.md (plan text or a sponsor study rule)
 #        IG         ADaMIG definition (TRTxxP planned = ARM, TRTxxA actual = ACTARM)
 #        excluded   outside the zero-diff scope
 version: 1
@@ -67,3 +69,111 @@ datasets:
     DTHCAUS: D-018
     DTHDOM: D-018
     DTHCGR1: D-018
+  adae:
+    STUDYID: ADSL
+    USUBJID: ADSL
+    SUBJID: ADSL
+    SITEID: ADSL
+    COUNTRY: ADSL
+    DOMAIN: SDTM
+    RFSTDTC: ADSL
+    RFENDTC: ADSL
+    RFXSTDTC: ADSL
+    RFXENDTC: ADSL
+    RFPENDTC: excluded
+    SCRFDT: ADSL
+    FRVDT: ADSL
+    DTHDTC: ADSL
+    DTHADY: ADSL
+    DTHFL: ADSL
+    LDDTHELD: ADSL
+    LDDTHGR1: ADSL
+    DTH30FL: ADSL
+    DTHA30FL: ADSL
+    DTHDOM: ADSL
+    DTHB30FL: ADSL
+    REGION1: ADSL
+    DMDTC: ADSL
+    DMDY: ADSL
+    AGE: ADSL
+    AGEU: ADSL
+    AGEGR1: ADSL
+    SEX: ADSL
+    RACE: ADSL
+    RACEGR1: ADSL
+    ETHNIC: ADSL
+    SAFFL: ADSL
+    ARM: ADSL
+    ARMCD: ADSL
+    ACTARM: ADSL
+    ACTARMCD: ADSL
+    TRT01P: ADSL
+    TRT01A: ADSL
+    TRTSDT: ADSL
+    TRTSDTM: ADSL
+    TRTSTMF: ADSL
+    TRTEDT: ADSL
+    TRTEDTM: ADSL
+    TRTETMF: ADSL
+    EOSSTT: ADSL
+    EOSDT: ADSL
+    RFICDTC: ADSL
+    RANDDT: ADSL
+    LSTALVDT: excluded
+    TRTDURD: ADSL
+    DTHDT: ADSL
+    DTHDTF: ADSL
+    DTHCAUS: ADSL
+    DTHCGR1: ADSL
+    AESEQ: SDTM
+    AETERM: SDTM
+    AEDECOD: SDTM
+    AEBODSYS: SDTM
+    AEBDSYCD: SDTM
+    AELLT: SDTM
+    AELLTCD: SDTM
+    AEPTCD: SDTM
+    AEHLT: SDTM
+    AEHLTCD: SDTM
+    AEHLGT: SDTM
+    AEHLGTCD: SDTM
+    AESOC: SDTM
+    AESOCCD: SDTM
+    AESTDTC: SDTM
+    ASTDT: SAP
+    ASTDTM: SAP
+    ASTDTF: SAP
+    ASTTMF: SAP
+    AEENDTC: SDTM
+    AENDT: D-019
+    AENDTM: D-019
+    AENDTF: D-019
+    AENTMF: D-019
+    ASTDY: D-019
+    AESTDY: SDTM
+    AENDY: D-019
+    AEENDY: SDTM
+    ADURN: D-019
+    ADURU: D-019
+    TRTEMFL: SAP
+    AOCCIFL: D-020
+    AESER: SDTM
+    AESDTH: SDTM
+    AESLIFE: SDTM
+    AESHOSP: SDTM
+    AESDISAB: SDTM
+    AESCONG: SDTM
+    AESEV: SDTM
+    ASEV: D-020
+    ASEVN: D-020
+    AEREL: SDTM
+    AREL: D-020
+    AEACN: SDTM
+    AESPID: SDTM
+    AEOUT: SDTM
+    AESCAN: SDTM
+    AESOD: SDTM
+    AEDTC: SDTM
+    LDOSEDTM: D-020
+    DOSEON: D-020
+    DOSEU: D-020

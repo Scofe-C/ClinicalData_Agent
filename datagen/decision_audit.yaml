@@ -18,6 +18,7 @@ approvals:
   D-013, D-008 VISITDY: P2 U3 checkpoint, 2026-12-11
   D-011 partial dates, D-013 VSSTRESU without result: P3 U2 checkpoint, 2026-12-11 (approved); both found on the test pool
   D-014..D-018: P4b U5 checkpoint, 2026-12-12 (approved)
+  D-019, D-020, plan-extract study rules on adverse events: P4b U7a checkpoint, 2026-12-12 (approved)
 decisions:
   D-001:
     evidence: USUBJID 100% (n=80); STUDYID/DOMAIN/AGEU constant 100%; datagen.derivation_check on pool80, 2026-12-11
@@ -87,6 +88,12 @@ decisions:
     evidence: admiral 1.5.0 ad_adsl.R (derive_vars_dt highest_imputation M; derive_vars_duration; derive_vars_extreme_event); no deaths in either pool, so only the template and the unit tests support it (P4b U3)
     related_traps:
     - X03
+  D-019:
+    evidence: admiral 1.5.0 ad_adae.R (AENDTM highest_imputation M, date/time last, max_dates DTHDT/EOSDT; derive_vars_dy; derive_vars_duration add_one); ADAE 0 differences on pool80 and test80 (P4b U7a)
+    related_traps: []
+  D-020:
+    evidence: admiral 1.5.0 ad_adae.R (create_single_dose_dataset, derive_vars_joined LDOSEDTM and DOSEON/DOSEU, ASEVN levels, derive_var_extreme_flag AOCCIFL); 0 differences on both pools (P4b U7a)
+    related_traps: []
 official_sources:   # P3 U3 check of the public pilot documents (CDISC pilot SDTM define.xml; pharmaversesdtm v1.5.0 sources)
   note: pharmaverse data-raw scripts only read the pilot XPT files; the reference data itself is the ground truth
   D-010: "define.xml VS.VSBLFL comment: If VISIT=\"BASELINE\" then VSBLFL=\"Y\" (matches the ruling)"

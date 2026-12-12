@@ -1,0 +1,6 @@
+id: D-019
+question: "How are the ADAE analysis end, study days and duration (AENDTM, AENDTF, AENTMF, AENDT, ASTDY, AENDY, ADURN, ADURU) derived?"
+ruling: >-
+  AENDTM completes AEENDTC: a missing day becomes the last day of the month, a missing month becomes December, and the result is not later than the earlier of DTHDT and EOSDT when that date lies inside the period the collected parts allow. Missing time parts become 23, 59 and 59. AENDTF and AENTMF follow the rule of ASTDTF and ASTTMF in the plan extract; AENDT is the date part. ASTDY and AENDY are study days relative to TRTSDT (no day 0). ADURN = AENDT - ASTDT + 1 when not negative; ADURU = "days" when ADURN is present.
+who: owner
+date: 2026-12-12

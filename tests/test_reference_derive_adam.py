@@ -26,6 +26,7 @@ def _sdtm() -> dict[str, pl.DataFrame]:
         "EXTRT": ["XANOMELINE", "XANOMELINE", "PLACEBO", "PLACEBO"],
         "EXSTDTC": ["2014-01-02", "2014-02-01", "2014-03-01", "2014-04"],          # S3: partial start -> no TRTSDT
         "EXENDTC": ["2014-01-31", None, "2014-03-20", "2014-04-30"],               # S1: last record has no end (C15)
+        "EXDOSFRQ": ["QD"] * 4, "EXDOSU": ["mg"] * 4,
     })
     ds = pl.DataFrame({
         "USUBJID": [S1, S1, S2, S4, S2], "DSSEQ": [1.0, 2.0, 1.0, 1.0, 2.0],
@@ -96,3 +97,48 @@ def test_check_reports_differences_and_honours_scope() -> None:
     assert out["datasets"]["adsl"]["not_derived"] == []
     out = ra.check({"adsl": der.with_columns(LSTALVDT=pl.lit(None, dtype=pl.Date))}, {"adsl": der}, {})
     assert out["datasets"]["adsl"]["not_derived"] == ["LSTALVDT"] and not out["ok"]
+
+
+# --------------------------------------------------------------------------- ADAE (P4b U7a)
+def _ae(rows: list[dict]) -> pl.DataFrame:
+    cols = [c for c in ra.ADAE_ORDER if c not in ra.ADSL_ORDER and c not in ra.ADAE_DERIVED] + ["USUBJID"]
+    cols = ["STUDYID", *cols]
+    full = [{"STUDYID": "X"} | {c: r.get(c) for c in cols if c != "STUDYID"} for r in rows]
+    return pl.DataFrame(full, schema={c: (pl.Float64 if c in ("AESEQ", "AESTDY", "AEENDY") else pl.String) for c in cols})
+
+
+def test_adae_dates_flags_and_teae_window() -> None:
+    s = _sdtm()
+    s["ae"] = _ae([
+        {"USUBJID": S1, "AESEQ": 1.0, "AESTDTC": "2014-01", "AEENDTC": "2014-02", "AESEV": "MILD"},      # first-dose month
+        {"USUBJID": S1, "AESEQ": 2.0, "AESTDTC": "2013-12", "AEENDTC": "2014-01-05", "AESEV": "SEVERE"},  # before
+        {"USUBJID": S1, "AESEQ": 3.0, "AESTDTC": "2014", "AEENDTC": None, "AESEV": "SEVERE"},             # year only
+        {"USUBJID": S1, "AESEQ": 4.0, "AESTDTC": "2014-03-05", "AEENDTC": "2014-03", "AESEV": "MODERATE"},
+    ])
+    adae = ra.derive_adae(s, ra.derive_adsl(s))
+    r = {x["AESEQ"]: x for x in adae.to_dicts()}
+    assert (r[1.0]["ASTDT"], r[1.0]["ASTDTF"], r[1.0]["ASTTMF"], r[1.0]["TRTEMFL"]) == (dt.date(2014, 1, 2), "D", "H", "Y")
+    assert (r[2.0]["ASTDT"], r[2.0]["ASTDTF"], r[2.0]["TRTEMFL"]) == (dt.date(2013, 12, 1), "D", None)
+    assert (r[3.0]["ASTDT"], r[3.0]["ASTDTF"], r[3.0]["TRTEMFL"]) == (dt.date(2014, 1, 2), "M", "Y")
+    assert r[4.0]["TRTEMFL"] is None                                   # 2014-03-05 is after TRTEDT (01-31) + 30
+    # end: last day of the month, capped at EOSDT (2014-02-10) only when EOSDT lies inside the collected month
+    assert (r[1.0]["AENDT"], r[1.0]["AENDTF"], r[1.0]["AENDTM"]) == (dt.date(2014, 2, 10), "D", dt.datetime(2014, 2, 10, 23, 59, 59))
+    assert (r[4.0]["AENDT"], r[4.0]["AENDTF"]) == (dt.date(2014, 3, 31), "D")
+    assert (r[2.0]["ASTDY"], r[2.0]["AENDY"], r[2.0]["ADURN"], r[2.0]["ADURU"]) == (-32.0, 4.0, 36.0, "days")
+    assert r[3.0]["ADURN"] is None and r[3.0]["ADURU"] is None
+    # last dose and dose at onset
+    assert (r[1.0]["LDOSEDTM"], r[1.0]["DOSEON"]) == (dt.datetime(2014, 1, 2), 54.0)
+    assert (r[4.0]["LDOSEDTM"], r[4.0]["DOSEON"]) == (dt.datetime(2014, 1, 31), 81.0)   # open-ended record at onset
+    assert (r[2.0]["LDOSEDTM"], r[2.0]["DOSEON"]) == (None, None)
+    # first occurrence of the most severe treatment-emergent AE
+    assert {k: v["AOCCIFL"] for k, v in r.items()} == {1.0: None, 2.0: None, 3.0: "Y", 4.0: None}
+    assert (r[3.0]["ASEVN"], r[1.0]["ASEVN"]) == (3, 1)
+    assert adae.columns == ra.ADAE_ORDER and r[1.0]["TRT01A"] == "Xan_Lo"
+
+
+def test_adae_refuses_unknown_dosing_frequency() -> None:
+    s = _sdtm()
+    s["ex"] = s["ex"].with_columns(EXDOSFRQ=pl.lit("BID"))
+    s["ae"] = _ae([{"USUBJID": S1, "AESEQ": 1.0, "AESTDTC": "2014-01-05"}])
+    with pytest.raises(ra.DeriveError, match="QD"):
+        ra.derive_adae(s, ra.derive_adsl(s))

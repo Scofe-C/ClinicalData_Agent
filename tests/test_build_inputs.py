@@ -247,6 +247,6 @@ def test_real_coverage_file_cites_existing_rulings() -> None:
     have = {p.stem for p in bi.DECISIONS.glob("D-*.yaml")}
     cited = {b for d in [cov["all_datasets"], *cov["datasets"].values()] for b in d.values()} - bi.BASES
     adam = yaml.safe_load((REPO / "datagen" / "variable_coverage_adam.yaml").read_text(encoding="utf-8"))
-    cited_adam = {b for d in adam["datasets"].values() for b in d.values()} - {"SDTM", "IG", "excluded"}
+    cited_adam = {b for d in adam["datasets"].values() for b in d.values()} - {"SDTM", "ADSL", "SAP", "IG", "excluded"}
     assert cited <= have and cited_adam <= have
     assert have <= cited | cited_adam  # every ruling is used somewhere (stage 1 or stage 2)

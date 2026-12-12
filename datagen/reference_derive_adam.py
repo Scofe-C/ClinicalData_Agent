@@ -44,7 +44,8 @@ DM_COPY = ["STUDYID", "USUBJID", "SUBJID", "SITEID", "COUNTRY", "RFSTDTC", "RFEN
 DTM = pl.Datetime("us")
 COVERAGE = Path(__file__).with_name("variable_coverage_adam.yaml")
 DECISIONS = Path(__file__).resolve().parents[1] / "pipeline" / "decisions"
-BASES = {"SDTM", "IG", "excluded"}
+BASES = {"SDTM", "ADSL", "SAP", "IG", "excluded"}
+SDTM_SOURCE = {"adsl": "dm", "adae": "ae"}
 
 
 class DeriveError(RuntimeError):
@@ -169,11 +170,109 @@ def derive_adsl(sdtm: dict[str, pl.DataFrame]) -> pl.DataFrame:
     return adsl.select(ADSL_ORDER)
 
 
+# --------------------------------------------------------------------------- ADAE
+ADAE_ORDER = ["STUDYID", "USUBJID", "SUBJID", "SITEID", "COUNTRY", "DOMAIN", "RFSTDTC", "RFENDTC", "RFXSTDTC", "RFXENDTC",
+              "SCRFDT", "FRVDT", "DTHDTC", "DTHADY", "DTHFL", "LDDTHELD", "LDDTHGR1", "DTH30FL", "DTHA30FL", "DTHDOM",
+              "DTHB30FL", "REGION1", "DMDTC", "DMDY", "AGE", "AGEU", "AGEGR1", "SEX", "RACE", "RACEGR1", "ETHNIC", "SAFFL",
+              "ARM", "ARMCD", "ACTARM", "ACTARMCD", "TRT01P", "TRT01A", "TRTSDT", "TRTSDTM", "TRTSTMF", "TRTEDT", "TRTEDTM",
+              "TRTETMF", "EOSSTT", "EOSDT", "RFICDTC", "RANDDT", "TRTDURD", "DTHDT", "DTHDTF", "DTHCAUS", "DTHCGR1",
+              "AESEQ", "AETERM", "AEDECOD", "AEBODSYS", "AEBDSYCD", "AELLT", "AELLTCD", "AEPTCD", "AEHLT", "AEHLTCD",
+              "AEHLGT", "AEHLGTCD", "AESOC", "AESOCCD", "AESTDTC", "ASTDT", "ASTDTM", "ASTDTF", "ASTTMF", "AEENDTC",
+              "AENDT", "AENDTM", "AENDTF", "AENTMF", "ASTDY", "AESTDY", "AENDY", "AEENDY", "ADURN", "ADURU", "TRTEMFL",
+              "AOCCIFL", "AESER", "AESDTH", "AESLIFE", "AESHOSP", "AESDISAB", "AESCONG", "AESEV", "ASEV", "ASEVN", "AEREL",
+              "AREL", "AEACN", "AESPID", "AEOUT", "AESCAN", "AESOD", "AEDTC", "LDOSEDTM", "DOSEON", "DOSEU"]
+ADAE_DERIVED = {"ASTDT", "ASTDTM", "ASTDTF", "ASTTMF", "AENDT", "AENDTM", "AENDTF", "AENTMF", "ASTDY", "AENDY", "ADURN",
+                "ADURU", "TRTEMFL", "AOCCIFL", "ASEV", "ASEVN", "AREL", "LDOSEDTM", "DOSEON", "DOSEU"}
+ASEVN = {"MILD": 1, "MODERATE": 2, "SEVERE": 3, "DEATH THREATENING": 4}
+TRTEM_WINDOW = 30
+
+
+def _parts(c: str) -> tuple[pl.Expr, pl.Expr, pl.Expr]:
+    """Year, month, day of collected ISO date text (missing parts null)."""
+    t = pl.col(c)
+    n = t.str.len_chars()
+    return (pl.when(n >= 4).then(t.str.slice(0, 4).cast(pl.Int32, strict=False)),
+            pl.when(n >= 7).then(t.str.slice(5, 2).cast(pl.Int32, strict=False)),
+            pl.when(n >= 10).then(t.str.slice(8, 2).cast(pl.Int32, strict=False)))
+
+
+def dtm_impute(c: str, last: bool, bound: str | None, bound_is_max: bool) -> tuple[pl.Expr, pl.Expr, pl.Expr]:
+    """admiral derive_vars_dtm, highest_imputation = "M": a missing day (and month) becomes the first (or last) one,
+    missing time parts 00 (or 23:59:59). BOUND (a date): admiral min_dates / max_dates - the imputed value moves to it
+    only when the bound lies inside the interval the collected parts allow. Returns (datetime, DTF, TMF)."""
+    y, m, d = _parts(c)
+    n = pl.col(c).str.len_chars()
+    mm = pl.when(m.is_not_null()).then(m).otherwise(pl.lit(12 if last else 1))
+    first_day = pl.date(y, mm, 1)
+    dd = pl.when(d.is_not_null()).then(pl.date(y, mm, d)).otherwise(first_day.dt.month_end() if last else first_day)
+    date = pl.when(y.is_not_null()).then(dd)
+    lo = pl.when(m.is_null()).then(pl.date(y, 1, 1)).when(d.is_null()).then(pl.date(y, m, 1)).otherwise(date)
+    hi = pl.when(m.is_null()).then(pl.date(y, 12, 31)).when(d.is_null()).then(pl.date(y, m, 1).dt.month_end()).otherwise(date)
+    if bound is not None:
+        b = pl.col(bound)
+        inside = b.is_not_null() & (b >= lo) & (b <= hi) & (d.is_null())
+        moved = (b < date) if bound_is_max else (b > date)
+        date = pl.when(inside & moved).then(b).otherwise(date)
+    clock = pl.when(n >= 19).then(pl.col(c).str.slice(11, 8)).when(n >= 16).then(pl.col(c).str.slice(11, 5) + (":59" if last else ":00")) \
+        .when(n >= 13).then(pl.col(c).str.slice(11, 2) + (":59:59" if last else ":00:00")).otherwise(pl.lit("23:59:59" if last else "00:00:00"))
+    dtm = (date.cast(pl.String) + "T" + clock).str.to_datetime("%Y-%m-%dT%H:%M:%S", strict=False, time_unit="us")
+    dtf = pl.when(y.is_null()).then(None).when(m.is_null()).then(pl.lit("M")).when(d.is_null()).then(pl.lit("D")).otherwise(None)
+    tmf = pl.when(y.is_null()).then(None).when(n < 13).then(pl.lit("H")).when(n < 16).then(pl.lit("M")) \
+        .when(n < 19).then(pl.lit("S")).otherwise(None)
+    return dtm, dtf, tmf
+
+
+def _study_day(c: str, ref: str) -> pl.Expr:
+    diff = (pl.col(c) - pl.col(ref)).dt.total_days()
+    return pl.when(diff >= 0).then(diff + 1).otherwise(diff).cast(pl.Float64)
+
+
+def derive_adae(sdtm: dict[str, pl.DataFrame], adsl: pl.DataFrame) -> pl.DataFrame:
+    ae, ex = sdtm["ae"], sdtm["ex"]
+    bad = sorted(set(ex["EXDOSFRQ"].drop_nulls().unique()) - {"QD"})
+    if bad:
+        raise DeriveError(f"single-dose expansion knows QD only, found {bad}")
+    base = ae.select([c for c in ae.columns if not c.startswith("_") and c not in ("RFSTDTC", "RFXSTDTC")]).join(
+        adsl.select([c for c in adsl.columns if c in ADAE_ORDER and c != "STUDYID"]), on="USUBJID", how="left")
+    base = base.with_columns(EOSDT_=pl.col("EOSDT"), DTHDT_=pl.col("DTHDT"))
+    sdt, sdtf, stmf = dtm_impute("AESTDTC", last=False, bound="TRTSDT", bound_is_max=False)
+    edt, edtf, etmf = dtm_impute("AEENDTC", last=True, bound="ENDBOUND", bound_is_max=True)
+    a = base.with_columns(ENDBOUND=pl.min_horizontal("DTHDT_", "EOSDT_")).with_columns(
+        ASTDTM=sdt, ASTDTF=sdtf, ASTTMF=stmf, AENDTM=edt, AENDTF=edtf, AENTMF=etmf)
+    a = a.with_columns(ASTDT=pl.col("ASTDTM").dt.date(), AENDT=pl.col("AENDTM").dt.date())
+    a = a.with_columns(ASTDY=_study_day("ASTDT", "TRTSDT"), AENDY=_study_day("AENDT", "TRTSDT"))
+    dur = (pl.col("AENDT") - pl.col("ASTDT")).dt.total_days()
+    a = a.with_columns(ADURN=pl.when(dur >= 0).then(dur + 1).otherwise(dur).cast(pl.Float64))
+    a = a.with_columns(ADURU=pl.when(pl.col("ADURN").is_not_null()).then(pl.lit("days")).otherwise(None),
+                       ASEV=pl.col("AESEV"), AREL=pl.col("AEREL"),
+                       ASEVN=pl.col("AESEV").replace_strict(ASEVN, default=None, return_dtype=pl.Int64))
+    a = a.with_columns(TRTEMFL=pl.when((pl.col("ASTDT") >= pl.col("TRTSDT"))
+                                       & (pl.col("ASTDT") <= pl.col("TRTEDT") + pl.duration(days=TRTEM_WINDOW)))
+                       .then(pl.lit("Y")).otherwise(None))
+    # last dose on or before the AE start (single doses, QD) and the dose of the record running at onset
+    dosed = _dosed(ex).with_columns(EXSTDT=full_date("EXSTDTC"), EXENDT=full_date("EXENDTC")).filter(pl.col("EXSTDT").is_not_null())
+    a = a.with_row_index("_K")
+    j = a.select("_K", "USUBJID", "ASTDT").join(dosed.select("USUBJID", "EXSTDT", "EXENDT", "EXDOSE", "EXDOSU"), on="USUBJID")
+    j = j.filter(pl.col("EXSTDT") <= pl.col("ASTDT"))
+    last = (j.filter(pl.col("EXENDT").is_not_null())
+            .with_columns(LD=pl.min_horizontal("EXENDT", "ASTDT")).group_by("_K").agg(pl.col("LD").max()))
+    onset = (j.filter(pl.col("EXENDT").is_null() | (pl.col("ASTDT") <= pl.col("EXENDT"))).sort("EXSTDT")
+             .group_by("_K", maintain_order=True).last().select("_K", DOSEON="EXDOSE", DOSEU="EXDOSU"))
+    a = a.join(last, on="_K", how="left").join(onset, on="_K", how="left").with_columns(
+        LDOSEDTM=pl.col("LD").cast(pl.Datetime("us")))
+    # first occurrence of the most severe treatment-emergent AE
+    te = a.filter(pl.col("TRTEMFL") == "Y").sort(["USUBJID", "ASEVN", "ASTDTM", "AESEQ"], descending=[False, True, False, False],
+                                               nulls_last=True)
+    first = te.group_by("USUBJID", maintain_order=True).first().select("_K").with_columns(AOCCIFL=pl.lit("Y"))
+    a = a.join(first, on="_K", how="left").sort("_K")
+    return a.select([c for c in ADAE_ORDER])
+
+
 # --------------------------------------------------------------------------- comparison
 def check(ref_adam: dict[str, pl.DataFrame], derived: dict[str, pl.DataFrame], scope: dict[str, Any]) -> dict[str, Any]:
     """Cell-by-cell comparison with the reference ADaM inside the zero-diff scope, paired by key (values-free)."""
     ign = {(e.get("dataset"), e["column"]) for e in scope.get("ignore_columns", [])}
-    keys = {"adsl": ["USUBJID"]}
+    keys = {"adsl": ["USUBJID"], "adae": ["USUBJID", "AESEQ"]}
     res: dict[str, Any] = {}
     for ds, der in sorted(derived.items()):
         ref = ref_adam[ds]
@@ -207,8 +306,10 @@ def coverage_gaps(ref_adam: dict[str, pl.DataFrame], sdtm: dict[str, pl.DataFram
             b = cols.get(c)
             if b is None:
                 gaps.append(f"{ds}.{c}: no basis")
-            elif b == "SDTM" and c not in sdtm["dm"].columns:
-                gaps.append(f"{ds}.{c}: SDTM basis but not in DM")
+            elif b == "SDTM" and c not in sdtm[SDTM_SOURCE[ds]].columns:
+                gaps.append(f"{ds}.{c}: SDTM basis but not in {SDTM_SOURCE[ds].upper()}")
+            elif b == "ADSL" and c not in ref_adam["adsl"].columns:
+                gaps.append(f"{ds}.{c}: ADSL basis but not in ADSL")
             elif b == "excluded" and (ds, c) not in excluded:
                 gaps.append(f"{ds}.{c}: excluded but not in zero_diff_scope.yaml")
             elif b not in BASES and b not in rulings:
@@ -218,7 +319,8 @@ def coverage_gaps(ref_adam: dict[str, pl.DataFrame], sdtm: dict[str, pl.DataFram
 
 
 def derive(sdtm: dict[str, pl.DataFrame]) -> dict[str, pl.DataFrame]:
-    return {"adsl": derive_adsl(sdtm)}
+    adsl = derive_adsl(sdtm)
+    return {"adsl": adsl, "adae": derive_adae(sdtm, adsl)}
 
 
 def derive_pool(ref: Path, pool: str) -> dict[str, pl.DataFrame]:

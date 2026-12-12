@@ -1,0 +1,6 @@
+id: D-020
+question: "How are the ADAE dose, severity and occurrence variables (LDOSEDTM, DOSEON, DOSEU, ASEV, ASEVN, AREL, AOCCIFL) derived?"
+ruling: >-
+  Doses as in D-014; each dose record with a complete start and end date stands for one dose a day from start to end (EXDOSFRQ = QD). LDOSEDTM is the latest such dose day on or before ASTDT, at 00:00:00; null when there is none. DOSEON and DOSEU are EXDOSE and EXDOSU of the latest-starting dose record that started on or before ASTDT and had not ended before it (or has no end date). ASEV = AESEV, AREL = AEREL, ASEVN = 1, 2, 3 for MILD, MODERATE, SEVERE. AOCCIFL = Y on one record per subject: among the treatment-emergent ones, the highest ASEVN, then the earliest ASTDTM, then the lowest AESEQ; null otherwise.
+who: owner
+date: 2026-12-12
