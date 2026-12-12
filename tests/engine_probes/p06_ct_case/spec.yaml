@@ -1,0 +1,38 @@
+# Probe 06: mapping case sensitivity, default, and trim (trap H09: "mild " -> MILD).
+yamaa: "1.0"
+type: spec
+model: SDTM
+domain: XX
+keys: [ID]
+input:
+  IN: in.csv
+output:
+  path: out.csv
+  columns: [ID, SEV, DFLT, CS, CI, UP, TRIMMED, STD]
+columns:
+  - {name: ID, type: str, label: Id, derivation: IN.ID}
+  - {name: SEV, type: str, label: Collected, derivation: IN.SEV}
+  - name: DFLT
+    type: str
+    label: mapping with default case_sensitive
+    derivation: {mapping: {source: SEV, dict: {MILD: MILD, SEVERE: SEVERE}, unmapped: UNMAPPED}}
+  - name: CS
+    type: str
+    label: case sensitive
+    derivation: {mapping: {source: SEV, dict: {MILD: MILD, SEVERE: SEVERE}, case_sensitive: true, unmapped: UNMAPPED}}
+  - name: CI
+    type: str
+    label: case insensitive
+    derivation: {mapping: {source: SEV, dict: {MILD: MILD, SEVERE: SEVERE}, case_sensitive: false, unmapped: UNMAPPED}}
+  - name: UP
+    type: str
+    label: upper case only
+    derivation: {str_case: {source: SEV, to: upper}}
+  - name: TRIMMED
+    type: str
+    label: leading and trailing blanks removed
+    derivation: {str_replace: {source: SEV, pattern: '^\s+|\s+$', replacement: ''}}
+  - name: STD
+    type: str
+    label: trim then case-insensitive mapping
+    derivation: {mapping: {source: TRIMMED, dict: {MILD: MILD, SEVERE: SEVERE}, case_sensitive: false, unmapped: UNMAPPED}}

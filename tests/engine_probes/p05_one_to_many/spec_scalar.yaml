@@ -1,0 +1,16 @@
+# Probe 05: scalar read of a one-to-many input (S-1 has 3 EX records).
+yamaa: "1.0"
+type: spec
+model: ADaM
+domain: ADSL
+keys: [USUBJID]
+input:
+  DM: dm.csv
+  EX: {path: ex.csv, types: {EXDOSE: float}, key: [USUBJID]}
+base: DM
+output:
+  path: o_scalar.csv
+  columns: [USUBJID, DOSE]
+columns:
+  - {name: USUBJID, type: str, label: Subject, derivation: DM.USUBJID}
+  - {name: DOSE, type: float, label: Dose scalar read, derivation: EX.EXDOSE}

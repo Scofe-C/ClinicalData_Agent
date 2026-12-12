@@ -1,0 +1,9 @@
+# Probe 06: codelist membership is enforced at run time.
+yamaa: "1.0"
+type: project
+codelists: [ct.yaml]
+study: {id: S1, name: S1, description: Probe study, protocol_name: S1}
+sdtm:
+  specs: [xx.yaml]
+  standards:
+    - {name: SDTMIG, version: "3.4", status: Final}

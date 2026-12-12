@@ -1,0 +1,14 @@
+# Probe 02: to_date has no invalid handler; non-ISO text fails the whole run.
+yamaa: "1.0"
+type: spec
+model: SDTM
+domain: XX
+keys: [ID]
+input:
+  IN: in.csv
+output:
+  path: out_bad.csv
+  columns: [ID, DT]
+columns:
+  - {name: ID, type: str, label: Id, derivation: IN.ID}
+  - {name: DT, type: date, label: to_date, derivation: {to_date: {source: IN.DTC}}}

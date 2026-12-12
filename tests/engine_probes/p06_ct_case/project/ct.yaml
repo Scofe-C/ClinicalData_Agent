@@ -1,0 +1,10 @@
+# Probe 06: sponsor codelist for the binding check.
+yamaa: "1.0"
+type: codelists
+codelists:
+  - id: AESEV
+    name: Severity
+    items:
+      - {value: MILD}
+      - {value: MODERATE}
+      - {value: SEVERE}

@@ -1,0 +1,10 @@
+# Probe 01 (transport). submission() needs define: and its directory to exist (created by the test).
+yamaa: "1.0"
+type: project
+study: {id: S1, name: S1, description: Probe study, protocol_name: S1}
+sdtm:
+  specs: [xx.yaml]
+  standards:
+    - {name: SDTMIG, version: "3.4", status: Final}
+  transport: xpt
+  define: sub/define.xml

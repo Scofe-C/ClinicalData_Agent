@@ -1,0 +1,17 @@
+# Probe 02: date_text returns ISO text; declaring the column as date fails on partial values.
+yamaa: "1.0"
+type: spec
+model: SDTM
+domain: XX
+keys: [ID]
+input:
+  IN: in_iso.csv
+output:
+  path: out_dtype.csv
+  columns: [ID, DT]
+columns:
+  - {name: ID, type: str, label: Id, derivation: IN.ID}
+  - name: DT
+    type: date
+    label: date_text into a date column
+    derivation: {date_text: {source: IN.DTC, forms: [iso], invalid: null}}

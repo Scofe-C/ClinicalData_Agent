@@ -1,0 +1,7 @@
+# parity: skip result depends on how the host is launched (cwd on sys.path vs python -I); covered by test_p07_custom_function.py
+# Probe 07: project listing the function file. The lock case appends environments: in the test.
+yamaa: "1.0"
+type: project
+functions: [fn.yaml]
+sdtm:
+  specs: [xx.yaml]

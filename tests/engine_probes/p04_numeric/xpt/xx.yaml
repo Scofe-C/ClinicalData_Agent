@@ -1,0 +1,16 @@
+# Probe 04 (transport): binary64 values written to XPT (IBM floats) and read back.
+yamaa: "1.0"
+type: spec
+model: SDTM
+domain: XX
+keys: [STUDYID, USUBJID]
+submission: {label: Probe Dataset, class: SPECIAL PURPOSE, structure: One record per subject, repeating: false, non_standard: true}
+input:
+  IN: {path: in.csv, types: {V: float}}
+output:
+  path: xx.parquet
+  columns: [STUDYID, USUBJID, V]
+columns:
+  - {name: STUDYID, type: str, label: Study Identifier, derivation: IN.STUDYID, submission: {role: Identifier, core: Req, origins: [{type: Assigned, source: Sponsor}]}}
+  - {name: USUBJID, type: str, label: Unique Subject Identifier, derivation: IN.USUBJID, submission: {role: Identifier, core: Req, origins: [{type: Assigned, source: Sponsor}]}}
+  - {name: V, type: float, label: Value, derivation: IN.V, submission: {role: Record Qualifier, core: Perm, length: 8, significant_digits: 17, origins: [{type: Assigned, source: Sponsor}]}}

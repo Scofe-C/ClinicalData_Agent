@@ -1,0 +1,23 @@
+# Probe 03: same spec over the same records in a different input order.
+yamaa: "1.0"
+type: spec
+model: SDTM
+domain: AE
+keys: [USUBJID, AESEQ]
+input:
+  IN: in_reordered.csv
+output:
+  path: out_reordered.csv
+  columns: [USUBJID, AESEQ, AETERM, AESTDTC, SRC]
+  order_by: [USUBJID, AESEQ]
+columns:
+  - {name: USUBJID, type: str, label: Subject, derivation: IN.USUBJID}
+  - {name: AETERM, type: str, label: Term, derivation: IN.AETERM}
+  - {name: AESTDTC, type: str, label: Start, derivation: IN.AESTDTC}
+  - {name: SRC, type: str, label: Source record, derivation: IN.SRC}
+  - name: AESEQ
+    type: int
+    label: Sequence Number
+    derivation:
+      row_number:
+        window: {group_by: [USUBJID], order_by: [IN.AESTDTC, IN.AETERM]}

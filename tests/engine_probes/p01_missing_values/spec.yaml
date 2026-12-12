@@ -1,0 +1,32 @@
+# Probe 01: how missing, empty and blank text arrive from CSV and behave in expressions.
+yamaa: "1.0"
+type: spec
+model: SDTM
+domain: XX
+keys: [ID]
+input:
+  IN: in.csv
+output:
+  path: out.csv
+  columns: [ID, A, A_NULL, A_LEN, A_EQ_EMPTY]
+columns:
+  - {name: ID, type: str, label: Id, derivation: IN.ID}
+  - {name: A, type: str, label: A, derivation: IN.A}
+  - name: A_NULL
+    type: str
+    label: A is null
+    derivation:
+      case:
+        - {when: "A IS NULL", then: "'Y'"}
+        - {otherwise: "'N'"}
+  - name: A_LEN
+    type: int
+    label: Length of A
+    derivation: {str_length: {source: A}}
+  - name: A_EQ_EMPTY
+    type: str
+    label: A equals empty string (no otherwise branch)
+    derivation:
+      case:
+        - {when: "A = ''", then: "'Y'"}
+        - {when: "A <> ''", then: "'N'"}

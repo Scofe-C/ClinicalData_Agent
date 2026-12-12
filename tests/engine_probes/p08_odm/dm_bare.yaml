@@ -1,0 +1,16 @@
+# Probe 08: IT.SEX read by ItemOID alone, though it appears on two forms (trap S06).
+yamaa: "1.0"
+type: spec
+model: SDTM
+domain: DM
+keys: [USUBJID]
+input:
+  ODM: snapshot.xml
+output:
+  path: dm_bare.csv
+  columns: [USUBJID, SEXRAW, AGE, RACE]
+columns:
+  - {name: USUBJID, type: str, label: Subject, derivation: ODM.SubjectKey}
+  - {name: SEXRAW, type: str, label: Sex code, derivation: {odm: ODM.IT.SEX}}
+  - {name: AGE, type: int, label: Age, derivation: {odm: ODM.IT.AGE}}
+  - {name: RACE, type: str, label: Race, derivation: {odm: ODM.IT.RACE}}

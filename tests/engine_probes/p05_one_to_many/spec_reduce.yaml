@@ -1,0 +1,31 @@
+# Probe 05: aggregate and keep first/last; S-1 ties on 2024-01-01 (doses 20, 30); S-3 has no EX.
+yamaa: "1.0"
+type: spec
+model: ADaM
+domain: ADSL
+keys: [USUBJID]
+input:
+  DM: dm.csv
+  EX: {path: ex.csv, types: {EXDOSE: float}, key: [USUBJID], require_match: true}
+base: DM
+output:
+  path: o_reduce.csv
+  columns: [USUBJID, NREC, CUMDOSE, FIRSTDTC, FIRSTDOSE, LASTDOSE]
+intermediates:
+  - id: FIRSTEX
+    dataset: EX
+    key: [USUBJID]
+    order_by: [EX.EXSTDTC]
+    keep: first
+  - id: LASTEX
+    dataset: EX
+    key: [USUBJID]
+    order_by: [EX.EXSTDTC]
+    keep: last
+columns:
+  - {name: USUBJID, type: str, label: Subject, derivation: DM.USUBJID}
+  - {name: NREC, type: int, label: Number of EX records, derivation: {aggregate: "COUNT(EX.EXDOSE)"}}
+  - {name: CUMDOSE, type: float, label: Cumulative dose, derivation: {aggregate: "SUM(EX.EXDOSE)"}}
+  - {name: FIRSTDTC, type: str, label: First start, derivation: FIRSTEX.EXSTDTC}
+  - {name: FIRSTDOSE, type: float, label: First dose, derivation: FIRSTEX.EXDOSE}
+  - {name: LASTDOSE, type: float, label: Last dose, derivation: LASTEX.EXDOSE}

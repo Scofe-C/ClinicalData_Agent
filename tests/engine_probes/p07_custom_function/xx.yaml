@@ -1,0 +1,19 @@
+# parity: skip calls a project function; covered by test_p07_custom_function.py in a controlled subprocess
+# Probe 07: spec calling the project function double_it.
+yamaa: "1.0"
+type: spec
+model: SDTM
+domain: XX
+keys: [ID]
+input:
+  IN: {path: in.csv, types: {X: float}}
+output:
+  path: out.csv
+  columns: [ID, X, Y]
+columns:
+  - {name: ID, type: str, label: Id, derivation: IN.ID}
+  - {name: X, type: float, label: X, derivation: IN.X}
+  - name: Y
+    type: float
+    label: Doubled
+    derivation: {function: {name: double_it, args: {x: X}}}

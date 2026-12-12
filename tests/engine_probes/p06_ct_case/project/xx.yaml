@@ -1,0 +1,17 @@
+# parity: skip bound to a project codelist; covered through project.yaml
+# Probe 06: collected severity bound to codelist AESEV.
+yamaa: "1.0"
+type: spec
+model: SDTM
+domain: XX
+keys: [STUDYID, USUBJID]
+submission: {label: Probe Dataset, class: SPECIAL PURPOSE, structure: One record per subject, repeating: false, non_standard: true}
+input:
+  IN: in.csv
+output:
+  path: xx.parquet
+  columns: [STUDYID, USUBJID, AESEV]
+columns:
+  - {name: STUDYID, type: str, label: Study Identifier, derivation: IN.STUDYID, submission: {role: Identifier, core: Req, origins: [{type: Assigned, source: Sponsor}]}}
+  - {name: USUBJID, type: str, label: Unique Subject Identifier, derivation: IN.USUBJID, submission: {role: Identifier, core: Req, origins: [{type: Assigned, source: Sponsor}]}}
+  - {name: AESEV, type: str, label: Severity, derivation: IN.AESEV, submission: {role: Record Qualifier, core: Perm, codelist: AESEV, origins: [{type: Assigned, source: Sponsor}]}}

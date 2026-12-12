@@ -1,0 +1,17 @@
+# Probe 01 (transport): a present empty string (LITEMPTY) next to a missing value (A, row 2).
+yamaa: "1.0"
+type: spec
+model: SDTM
+domain: XX
+keys: [STUDYID, USUBJID]
+submission: {label: Probe Dataset, class: SPECIAL PURPOSE, structure: One record per subject, repeating: false, non_standard: true}
+input:
+  IN: in.csv
+output:
+  path: xx.parquet
+  columns: [STUDYID, USUBJID, A, LITEMPTY]
+columns:
+  - {name: STUDYID, type: str, label: Study Identifier, derivation: IN.STUDYID, submission: {role: Identifier, core: Req, origins: [{type: Assigned, source: Sponsor}]}}
+  - {name: USUBJID, type: str, label: Unique Subject Identifier, derivation: IN.USUBJID, submission: {role: Identifier, core: Req, origins: [{type: Assigned, source: Sponsor}]}}
+  - {name: A, type: str, label: Collected A, derivation: IN.A, submission: {role: Record Qualifier, core: Perm, origins: [{type: Assigned, source: Sponsor}]}}
+  - {name: LITEMPTY, type: str, label: Literal empty string, derivation: "''", submission: {role: Record Qualifier, core: Perm, origins: [{type: Assigned, source: Sponsor}]}}

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Probe 08: synthetic ODM 1.3 snapshot (no real data). IT.SEX on two forms (S06), IsNull (S02), repeat keys (S03). -->
+<ODM xmlns="http://www.cdisc.org/ns/odm/v1.3" ODMVersion="1.3.2" FileType="Snapshot"
+     FileOID="PROBE.08" CreationDateTime="2026-12-11T00:00:00">
+  <ClinicalData StudyOID="STUDY01" MetaDataVersionOID="MDV.1">
+    <SubjectData SubjectKey="001">
+      <StudyEventData StudyEventOID="SE.SCREEN">
+        <FormData FormOID="F.DM">
+          <ItemGroupData ItemGroupOID="IG.DM">
+            <ItemData ItemOID="IT.SEX" Value="1"/>
+            <ItemData ItemOID="IT.AGE" Value="34"/>
+            <ItemData ItemOID="IT.RACE" IsNull="Yes"/>
+          </ItemGroupData>
+        </FormData>
+        <FormData FormOID="F.VS">
+          <ItemGroupData ItemGroupOID="IG.VS">
+            <ItemData ItemOID="IT.SEX" Value="2"/>
+          </ItemGroupData>
+        </FormData>
+      </StudyEventData>
+      <StudyEventData StudyEventOID="SE.TREAT">
+        <FormData FormOID="F.AE">
+          <ItemGroupData ItemGroupOID="IG.AE" ItemGroupRepeatKey="1">
+            <ItemData ItemOID="IT.AETERM" Value="HEADACHE"/>
+          </ItemGroupData>
+          <ItemGroupData ItemGroupOID="IG.AE" ItemGroupRepeatKey="2">
+            <ItemData ItemOID="IT.AETERM" Value="NAUSEA"/>
+          </ItemGroupData>
+        </FormData>
+      </StudyEventData>
+    </SubjectData>
+  </ClinicalData>
+</ODM>

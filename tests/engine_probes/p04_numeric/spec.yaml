@@ -1,0 +1,30 @@
+# Probe 04: float arithmetic, explicit rounding, int parsing (trap H02: 68 in -> cm).
+yamaa: "1.0"
+type: spec
+model: SDTM
+domain: XX
+keys: [ID]
+input:
+  IN: {path: in.csv, types: {HT_IN: float, X: float, INTTXT: int}}
+output:
+  path: out.csv
+  columns: [ID, HT_IN, HT_CM, HT_CM_R1, X, X_R0, X_R2, SUM3, N]
+columns:
+  - {name: ID, type: str, label: Id, derivation: IN.ID}
+  - {name: HT_IN, type: float, label: Height in, derivation: IN.HT_IN}
+  - {name: HT_CM, type: float, label: Height cm, derivation: "HT_IN * 2.54"}
+  - name: HT_CM_R1
+    type: float
+    label: Height cm rounded to 1
+    derivation: {round_half_away_from_zero: {source: HT_CM, digits: 1}}
+  - {name: X, type: float, label: X, derivation: IN.X}
+  - name: X_R0
+    type: float
+    label: X rounded to 0
+    derivation: {round_half_away_from_zero: {source: X, digits: 0}}
+  - name: X_R2
+    type: float
+    label: X rounded to 2
+    derivation: {round_half_away_from_zero: {source: X, digits: 2}}
+  - {name: SUM3, type: float, label: 0.1 + 0.2, derivation: "0.1 + 0.2"}
+  - {name: N, type: int, label: Int parsed from text, derivation: IN.INTTXT}

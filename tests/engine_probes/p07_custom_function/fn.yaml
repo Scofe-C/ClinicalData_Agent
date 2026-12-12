@@ -1,0 +1,13 @@
+# Probe 07: a project function with a Python implementation only.
+yamaa: "1.0"
+type: function
+name: double_it
+description: Twice the input.
+params:
+  - {name: x, type: float}
+returns: float
+implementations: {python: probefn.double_it}
+tests:
+  - {id: normal, covers: [normal, numeric-comparison], args: {x: 2.0}, result: 4.0}
+  - {id: zero, covers: [boundary, numeric-comparison], args: {x: 0.0}, result: 0.0}
+  - {id: missing, covers: ["short-circuit-missing:x"], args: {x: null}, result: null}

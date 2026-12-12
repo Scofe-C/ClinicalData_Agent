@@ -1,0 +1,34 @@
+# Probe 02: reading collected date text. All verbs here have an invalid: handler.
+yamaa: "1.0"
+type: spec
+model: SDTM
+domain: XX
+keys: [ID]
+input:
+  IN: in.csv
+output:
+  path: out_text.csv
+  columns: [ID, DTC, PREC, ISO, DMY, NORM, CHAIN]
+columns:
+  - {name: ID, type: str, label: Id, derivation: IN.ID}
+  - {name: DTC, type: str, label: Collected text, derivation: IN.DTC}
+  - name: PREC
+    type: str
+    label: Collected precision as a date
+    derivation: {precision: {type: date, source: DTC, invalid: null}}
+  - name: ISO
+    type: str
+    label: date_text iso
+    derivation: {date_text: {source: DTC, forms: [iso], invalid: null}}
+  - name: DMY
+    type: str
+    label: date_text ddmonyyyy
+    derivation: {date_text: {source: DTC, forms: [ddmonyyyy], invalid: null}}
+  - name: NORM
+    type: str
+    label: Unknown-day token and separators removed
+    derivation: {str_replace: {source: DTC, pattern: '^UN|[- ]', replacement: ''}}
+  - name: CHAIN
+    type: str
+    label: ISO date at collected precision via str_replace then date_text
+    derivation: {date_text: {source: NORM, forms: [ddmonyyyy, monyyyy], invalid: null}}
