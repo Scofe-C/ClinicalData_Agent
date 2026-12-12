@@ -100,7 +100,7 @@ model id, prompt hashes, yamaa version + info, CORE version, data seed, knowledg
 - Do not change collected values to make checks pass.
 - Do not delete, weaken or skip a check. Do not hardcode expected values — including inside custom functions (ADR 0004).
 - Intermediate artifacts are Parquet, never CSV (ADR 0003).
-- Do not guess on an ASK item. Log it and stop.
+- Do not guess silently on an ASK item. Log it in `decisions_needed` with the default used and continue; with no default, leave the value null and flag it.
 - Do not write to `pipeline/rules/`. Propose in `agent/proposals/`.
 - Do not read `../reference/` or the test ledger (except `judge`).
 - Do not give the target study's own spec to any agent as "reference".
