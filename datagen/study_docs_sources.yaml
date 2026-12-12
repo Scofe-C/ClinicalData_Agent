@@ -1,0 +1,14 @@
+# Pilot study documents (P4b U1). Hand-written: WHAT to fetch. Hashes live in study_docs_sources.lock.json.
+# These are the target study's own specification (SAP, ADaM define, ADRG, program): judge-side only,
+# written to $REFERENCE_DIR/study-docs/ and never copied into a run box. Agents see only the owner-approved
+# SAP extract. Findings: docs/experiment/sap-check.md.
+# The repository has no release tags, so the source is pinned to a commit.
+version: 1
+repo: cdisc-org/sdtm-adam-pilot-project
+commit: 667511d4b183871d74392ba691c935c38d431d39
+root: updated-pilot-submission-package/900172/m5
+files:
+  - {id: csr,         path: 53-clin-stud-rep/535-rep-effic-safety-stud/5351-stud-rep-contr/cdiscpilot01/cdiscpilot01.pdf}  # SAP = Appendix 9
+  - {id: adam-define, path: datasets/cdiscpilot01/analysis/adam/datasets/define.xml}
+  - {id: adrg,        path: datasets/cdiscpilot01/analysis/adam/datasets/dataguide.pdf}
+  - {id: adae-sas,    path: datasets/cdiscpilot01/analysis/adam/programs/adae.sas}
