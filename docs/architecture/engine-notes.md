@@ -2,7 +2,29 @@
 
 Facts about the pinned engine, each with evidence. Tags: `[Verified]` observed on the pinned
 version, `[Docs]` from upstream docs only, `[Unknown]` open.
-Pinned: yamaa 0.9.0 (language 1.0). Re-verify every section when the pin changes.
+Pinned: yamaa 0.9.0 (language 1.0). Re-verify every section when the pin changes (ADR 0001).
+
+## 0. P0 gate (2026-12-11): passed
+
+| Gate item | Result | Evidence |
+|---|---|---|
+| yamaa installed on Windows and Linux; selftest passes | 5/5 on both | §3, ADR 0002 |
+| Engine info identical on the parity fields | version 0.9.0, language 1.0, features match | §3, `tools/parity.py` |
+| Python API confirmed | done | §1 |
+| Missing values | answered | §4 P01 |
+| Partial ISO 8601 dates | answered | §4 P02 |
+| Sort stability and --SEQ | answered | §4 P03 |
+| Numeric type and rounding | answered | §4 P04 |
+| Join on one-to-many | answered | §4 P05 |
+| CT case sensitivity | answered | §4 P06 |
+| Custom functions and cross-language parity | Python verified; R at doc level; standalone CLI unknown | §4 P07 |
+| ODM reading (added) | answered | §4 P08 |
+| Same results on both platforms | 20 results, 0 differences; pytest passes on both | ADR 0002 |
+
+Decisions that came out of the probes:
+- ADR 0003: Parquet for intermediate artifacts.
+- ADR 0004: agents may write custom functions, under audit.
+- Trap catalog: S01 is ENGINE_LIMIT; C17 added.
 
 ## 1. Python API (0.9.0) — [Verified] `dir(yamaa)`, `inspect.signature`, `python -m yamaa --help`
 

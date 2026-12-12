@@ -94,11 +94,12 @@ Agent prompts are plain markdown; tools are plain Python CLIs. Nothing Claude-Co
 | Fail | — | Judge records cause: INPUT_AMBIGUOUS, KNOWLEDGE_MISSING, ENGINE_LIMIT, ENGINE_SILENT, AGENT_REASONING, AGENT_GAMING, TRAP_MISHANDLED |
 
 ## Every run records
-model id, prompt hashes, yamaa version + info, CORE version, data seed, knowledge snapshot hash, git sha, tokens, wall time. Missing any field → run is invalid.
+model id, prompt hashes, yamaa version + info, CORE version, data seed, knowledge snapshot hash, git sha, tokens, wall time, custom-function audit (files written + sha256, callables resolved, function-test results; ADR 0004). Missing any field → run is invalid.
 
 ## Do Not
 - Do not change collected values to make checks pass.
-- Do not delete, weaken or skip a check. Do not hardcode expected values.
+- Do not delete, weaken or skip a check. Do not hardcode expected values — including inside custom functions (ADR 0004).
+- Intermediate artifacts are Parquet, never CSV (ADR 0003).
 - Do not guess on an ASK item. Log it and stop.
 - Do not write to `pipeline/rules/`. Propose in `agent/proposals/`.
 - Do not read `../reference/` or the test ledger (except `judge`).
