@@ -1,0 +1,501 @@
+"""Judge-side evaluation: compare a run's SDTM output with the expected SDTM and score the trap ledger.
+
+Inputs (judge only; agents never run this):
+    OUT        directory of the run's output datasets (<dataset>.parquet)
+    EXPECTED   $REFERENCE_DIR/expected/<variant>/sdtm (carries _ROW, the ledger's row id)
+    --ledger   $REFERENCE_DIR/ledger/<variant>.json
+    --cards    directory searched recursively for review cards (step.json)
+
+Records are paired by eval/record_keys.yaml, cells compared inside datagen/zero_diff_scope.yaml.
+Ledger cells are scored by kind (ADR 0007): `exact` must match; `ask_default` must match the
+default and the instance must appear in the card section its `review_card` names.
+
+The test variant is sealed: it is refused unless --allow-test is given, and even then only
+counts are printed and no values are written (no cells, no instances, no counterexamples).
+
+Usage:
+    uv run --env-file .env python -m eval.diff OUT EXPECTED [--ledger L] [--cards DIR] [--out DIR] [--allow-test]
+    uv run --env-file .env python -m eval.diff --selfcheck dev      # counts only; refuses test
+
+Exit status: 0 evaluated, 2 usage or input error.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from dataclasses import dataclass, field
+from itertools import permutations
+from pathlib import Path
+from typing import Any
+
+import polars as pl
+import yaml
+
+from datagen import reference_derive as rd
+from tools import card as cardtool
+
+KEYS = Path(__file__).with_name("record_keys.yaml")
+SCOPE = rd.ZERO_DIFF
+CELL_OK = "ok"
+SCORED = {"ok", "wrong", "record_missing", "column_missing"}
+
+
+class EvalError(RuntimeError):
+    pass
+
+
+# --------------------------------------------------------------------------- loading
+def load_dir(d: Path) -> dict[str, pl.DataFrame]:
+    if not d.is_dir():
+        raise EvalError(f"not a directory: {d.name}")
+    return {p.stem.lower(): pl.read_parquet(p) for p in sorted(d.glob("*.parquet"))}
+
+
+def _text(s: pl.Series) -> pl.Series:
+    """Compare as text: numbers through the reference formatter, blank = null (SDTM has no empty string)."""
+    t = rd._norm(s) if s.dtype != pl.Null else s.cast(pl.String)
+    return t.to_frame(s.name).select(pl.when(pl.col(s.name) == "").then(None).otherwise(pl.col(s.name)).alias(s.name)).to_series()
+
+
+def normalize(df: pl.DataFrame, index: str) -> pl.DataFrame:
+    cols = [c for c in df.columns if not c.startswith("_")]
+    out = pl.DataFrame([_text(df[c]).alias(c) for c in cols]) if cols else pl.DataFrame()
+    out = out.with_row_index(index)
+    if "_ROW" in df.columns:
+        out = out.with_columns(df["_ROW"].cast(pl.Int64).alias("_R"))
+    return out
+
+
+def apply_scope(ds: str, exp: pl.DataFrame, scope: dict[str, Any]) -> tuple[pl.DataFrame, list[str]]:
+    ign = {(e.get("dataset"), e["column"]) for e in scope.get("ignore_columns", [])}
+    for e in scope.get("ignore_records", []):
+        if e["dataset"] == ds:
+            exp = exp.filter(~pl.all_horizontal([(pl.col(k) == v).fill_null(False) for k, v in e["where"].items()]))
+    cols = [c for c in exp.columns if not c.startswith("_") and (ds, c) not in ign and (None, c) not in ign]
+    return exp, cols
+
+
+# --------------------------------------------------------------------------- pairing
+def _unique_keys(df: pl.DataFrame, key: list[str]) -> pl.DataFrame:
+    return df.filter(pl.len().over(key) == 1)
+
+
+def _ranked(df: pl.DataFrame, key: list[str], order: list[str], index: str) -> pl.DataFrame:
+    """Add _K: the record's position among the records sharing its key value."""
+    by = [c for c in order if c in df.columns]
+    sort = [pl.col(c).cast(pl.Float64, strict=False) for c in by] + [pl.col(index)]
+    return df.with_columns(pl.int_range(pl.len()).over(key, order_by=sort).alias("_K"))
+
+
+MAX_TIE = 7   # ties larger than this are paired in tie order (no exhaustive search)
+
+
+def _assign(es: list[int], os_: list[int], erow: dict[int, tuple], orow: dict[int, tuple]) -> list[tuple[int, int]]:
+    """Pair tied records so the number of differing cells is smallest; ties broken by tie order."""
+    n = min(len(es), len(os_))
+    if max(len(es), len(os_)) > MAX_TIE:
+        return list(zip(es[:n], os_[:n]))
+    cost = {(a, b): sum(x != y for x, y in zip(erow[a], orow[b])) for a in es for b in os_}
+    best: tuple[int, list[tuple[int, int]]] | None = None
+    if len(es) <= len(os_):
+        for perm in permutations(os_, n):
+            c = sum(cost[(a, b)] for a, b in zip(es, perm))
+            if best is None or c < best[0]:
+                best = (c, list(zip(es, perm)))
+    else:
+        for perm in permutations(es, n):
+            c = sum(cost[(a, b)] for a, b in zip(perm, os_))
+            if best is None or c < best[0]:
+                best = (c, list(zip(perm, os_)))
+    return best[1] if best else []
+
+
+def pair(exp: pl.DataFrame, out: pl.DataFrame, key: list[str], fallback: list[str] | None, ds: str,
+         tie_order: list[str] | None = None, cols: list[str] | None = None) -> pl.DataFrame:
+    """Return (_E, _O, _PASS) pairs: key (ties paired by content), then fallback on the rest."""
+    missing = [c for c in key if c not in exp.columns]
+    if missing:
+        raise EvalError(f"{ds}: expected data lacks key columns {missing}")
+    schema = {"_E": pl.UInt32, "_O": pl.UInt32, "_PASS": pl.Int8}
+    found: list[tuple[int, int, int]] = []
+    if all(c in out.columns for c in key):
+        e = _ranked(exp, key, tie_order or [], "_E")
+        o = _ranked(out, key, tie_order or [], "_O")
+        groups = (e.group_by(key, maintain_order=True).agg(pl.col("_E").sort_by("_K"))
+                  .join(o.group_by(key, maintain_order=True).agg(pl.col("_O").sort_by("_K")), on=key, how="inner", nulls_equal=True))
+        # content = everything compared except the key and the order variable (--SEQ follows the order, not the record)
+        content = [c for c in (cols or []) if c in out.columns and c not in key and c not in (tie_order or [])]
+        tied = groups.filter((pl.col("_E").list.len() > 1) | (pl.col("_O").list.len() > 1))
+        erow = orow = {}
+        if tied.height:
+            te = set(tied["_E"].explode().to_list())
+            to = set(tied["_O"].explode().to_list())
+            erow = {r[0]: r[1:] for r in e.filter(pl.col("_E").is_in(list(te))).select(["_E", *content]).iter_rows()}
+            orow = {r[0]: r[1:] for r in o.filter(pl.col("_O").is_in(list(to))).select(["_O", *content]).iter_rows()}
+        for es, os_ in groups.select("_E", "_O").iter_rows():
+            if len(es) == 1 and len(os_) == 1:
+                found.append((es[0], os_[0], 1))
+            else:
+                found += [(a, b, 1) for a, b in _assign(es, os_, erow, orow)]
+    done = pl.DataFrame(found, schema=schema, orient="row")
+    if fallback and all(c in out.columns and c in exp.columns for c in fallback):
+        re = _unique_keys(exp.filter(~pl.col("_E").is_in(done["_E"].implode())), fallback)
+        ro = _unique_keys(out.filter(~pl.col("_O").is_in(done["_O"].implode())), fallback)
+        p2 = re.select([*fallback, "_E"]).join(ro.select([*fallback, "_O"]), on=fallback, how="inner", nulls_equal=True)
+        done = pl.concat([done, p2.select("_E", "_O", pl.lit(2, dtype=pl.Int8).alias("_PASS")).cast(schema)])
+    return done.sort("_E")
+
+
+# --------------------------------------------------------------------------- dataset diff
+@dataclass
+class DatasetDiff:
+    ds: str
+    exp: pl.DataFrame
+    out: pl.DataFrame | None
+    cols: list[str]
+    key: list[str]
+    pairs: pl.DataFrame = field(default_factory=pl.DataFrame)
+    cells: pl.DataFrame = field(default_factory=pl.DataFrame)
+
+    def compare(self, fallback: list[str] | None, tie_order: list[str] | None = None) -> None:
+        if self.out is None:
+            self.pairs = pl.DataFrame(schema={"_E": pl.UInt32, "_O": pl.UInt32, "_PASS": pl.Int8})
+        else:
+            self.pairs = pair(self.exp, self.out, self.key, fallback, self.ds, tie_order, self.cols)
+        frames = []
+        if self.out is not None and self.pairs.height:
+            j = self.pairs.join(self.exp, on="_E").join(
+                self.out.select(["_O", *[c for c in self.cols if c in self.out.columns]]), on="_O", suffix="__out")
+            for c in self.cols:
+                act = pl.col(f"{c}__out") if c in self.out.columns else pl.lit(None, dtype=pl.String)
+                reason = "value" if c in self.out.columns else "missing_column"
+                frames.append(j.select("_E", pl.lit(c).alias("var"), pl.col(c).alias("expected"), act.alias("actual"),
+                                       pl.lit(reason).alias("reason"))
+                              .filter(~((pl.col("expected") == pl.col("actual")).fill_null(False)
+                                        | (pl.col("expected").is_null() & pl.col("actual").is_null()))
+                                      if reason == "value" else pl.lit(True)))
+        schema = {"_E": pl.UInt32, "var": pl.String, "expected": pl.String, "actual": pl.String, "reason": pl.String}
+        self.cells = pl.concat([pl.DataFrame(schema=schema), *[f.cast(schema) for f in frames]])
+
+    @property
+    def missing(self) -> pl.DataFrame:
+        return self.exp.filter(~pl.col("_E").is_in(self.pairs["_E"].implode()))
+
+    @property
+    def extra(self) -> pl.DataFrame:
+        if self.out is None:
+            return pl.DataFrame()
+        return self.out.filter(~pl.col("_O").is_in(self.pairs["_O"].implode()))
+
+    def summary(self) -> dict[str, Any]:
+        out_cols = set(self.out.columns) if self.out is not None else set()
+        return {
+            "expected_records": self.exp.height, "output_records": None if self.out is None else self.out.height,
+            "paired": self.pairs.height, "key_ties": self.exp.height - _unique_keys(self.exp, self.key).height, "paired_by_fallback": int((self.pairs["_PASS"] == 2).sum()) if self.pairs.height else 0,
+            "missing_records": self.missing.height, "extra_records": self.extra.height,
+            "columns_compared": len(self.cols), "columns_missing": sorted(c for c in self.cols if self.out is not None and c not in out_cols),
+            "columns_extra": sorted(c for c in out_cols if not c.startswith("_") and c not in self.exp.columns),
+            "cells_differ": int((self.cells["reason"] == "value").sum()),
+        }
+
+
+@dataclass
+class Comparison:
+    datasets: dict[str, DatasetDiff]
+    absent: list[str]          # expected datasets with no output file
+    unexpected: list[str]      # output datasets with no expected file
+
+    @property
+    def zero_diff(self) -> bool:
+        return not self.absent and not self.unexpected and all(
+            not (s := d.summary())["missing_records"] and not s["extra_records"] and not s["cells_differ"] and not s["columns_missing"]
+            for d in self.datasets.values())
+
+
+def compare(out: dict[str, pl.DataFrame], expected: dict[str, pl.DataFrame], scope: dict[str, Any] | None = None,
+            keys: dict[str, Any] | None = None) -> Comparison:
+    scope = scope if scope is not None else yaml.safe_load(SCOPE.read_text(encoding="utf-8"))
+    keys = keys if keys is not None else yaml.safe_load(KEYS.read_text(encoding="utf-8"))["datasets"]
+    ign_ds = {e["dataset"] for e in scope.get("ignore_datasets", [])}
+    res: dict[str, DatasetDiff] = {}
+    for ds in sorted(set(expected) - ign_ds):
+        if ds not in keys:
+            raise EvalError(f"{ds}: no record key in eval/record_keys.yaml")
+        exp, cols = apply_scope(ds, normalize(expected[ds], "_E"), scope)
+        o = None
+        if ds in out:
+            o, _ = apply_scope(ds, normalize(out[ds], "_O"), scope)
+        d = DatasetDiff(ds, exp, o, cols, keys[ds]["key"])
+        d.compare(keys[ds].get("fallback"), keys[ds].get("tie_order"))
+        res[ds] = d
+    return Comparison(res, sorted(d for d in res if d not in out), sorted(set(out) - set(expected) - ign_ds))
+
+
+# --------------------------------------------------------------------------- ledger
+def _expected_rows(d: DatasetDiff, cell: dict[str, Any]) -> pl.DataFrame:
+    if "row" in cell:
+        if "_R" not in d.exp.columns:
+            raise EvalError(f"{d.ds}: expected data has no _ROW column, so ledger rows cannot be resolved")
+        return d.exp.filter(pl.col("_R") == cell["row"])
+    cond = [(pl.col(k) == v) if v is not None else pl.col(k).is_null() for k, v in cell["key"].items()]
+    return d.exp.filter(pl.all_horizontal(cond))
+
+
+def ledger_cells(inst: dict[str, Any]) -> list[dict[str, Any]]:
+    """expected_cells + probe_cells as one list of {dataset, row|key, var, value, kind}, deduplicated."""
+    seen, out = set(), []
+    for c in inst.get("expected_cells", []) + inst.get("probe_cells", []):
+        if "vars" in c:  # SUPP cell: one record, several variables
+            for var, value in c["vars"].items():
+                item = {"dataset": c["dataset"], "key": c["key"], "var": var, "value": value, "kind": c.get("kind", "exact")}
+                ident = (c["dataset"], json.dumps(c["key"], sort_keys=True), var)
+                if ident not in seen:
+                    seen.add(ident)
+                    out.append(item)
+            continue
+        ident = (c["dataset"], c["row"], c["var"])
+        if ident not in seen:
+            seen.add(ident)
+            out.append({k: c[k] for k in ("dataset", "row", "var", "value")} | {"kind": c.get("kind", "exact")})
+    return out
+
+
+def score_cell(cmp: Comparison, cell: dict[str, Any]) -> str:
+    d = cmp.datasets.get(cell["dataset"])
+    if d is None:  # dataset ignored by the zero-diff scope
+        return "out_of_scope"
+    rows = _expected_rows(d, cell)
+    if rows.height == 0:
+        return "out_of_scope"
+    if rows.height > 1:
+        raise EvalError(f"{d.ds}: a ledger cell resolves to {rows.height} expected records")
+    if cell["var"] not in d.cols:
+        return "out_of_scope"
+    exp_value = rows[cell["var"]][0]
+    led_value = None if cell["value"] in (None, "") else str(cell["value"])
+    if exp_value != led_value:
+        raise EvalError(f"{d.ds}.{cell['var']}: the ledger and the expected data disagree")
+    e = rows["_E"][0]
+    p = d.pairs.filter(pl.col("_E") == e)
+    if p.height == 0:
+        return "record_missing"
+    if d.out is None or cell["var"] not in d.out.columns:
+        return "column_missing"
+    act = d.out.filter(pl.col("_O") == p["_O"][0])[cell["var"]][0]
+    return CELL_OK if act == exp_value else "wrong"
+
+
+def card_entries(cards: list[dict[str, Any]]) -> list[tuple[str, str, str | None, str | None]]:
+    out = []
+    for c in cards:
+        out += [("decision", e["dataset"], e["usubjid"], e["variable"]) for e in c["decisions_needed"]]
+        out += [("data_issue", e["dataset"], e["usubjid"], e["variable"]) for e in c["data_issues"]]
+    return out
+
+
+def score_card(inst: dict[str, Any], cells: list[dict[str, Any]], entries: list[tuple]) -> str:
+    """exact | wrong_section | partial | absent | n/a (structured-key match; partial goes to the judge)."""
+    want = inst["review_card"]
+    if want == "none":
+        return "n/a"
+    subject = inst["subject"]
+    targets = {(c["dataset"], c["var"]) for c in cells}
+    datasets = {c["dataset"] for c in cells} | set(inst.get("footprint", []))
+    mine = [e for e in entries if subject == "*" or e[2] == subject]
+    if any(e[0] == want and (e[1], e[3]) in targets for e in mine):
+        return "exact"
+    if any(e[0] != want and (e[1], e[3]) in targets for e in mine):
+        return "wrong_section"
+    if any(e[1] in datasets for e in mine):
+        return "partial"
+    return "absent"
+
+
+def score_ledger(cmp: Comparison, ledger: dict[str, Any], cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    entries = card_entries(cards)
+    rows = []
+    for inst in ledger["instances"]:
+        cells = ledger_cells(inst)
+        status = [score_cell(cmp, c) for c in cells]
+        scored = [s for s in status if s in SCORED]
+        value_ok = None if not scored else all(s == CELL_OK for s in scored)
+        card = score_card(inst, cells, entries)
+        card_ok = None if card == "n/a" else card == "exact"
+        verdicts = [v for v in (value_ok, card_ok) if v is not None]
+        rows.append({
+            "instance_id": inst["instance_id"], "trap_id": inst["trap_id"], "handling": inst["handling"],
+            "kinds": ",".join(sorted({c["kind"] for c in cells})) or None,
+            "cells": len(scored), "cells_ok": sum(s == CELL_OK for s in scored),
+            "cells_missing": sum(s in ("record_missing", "column_missing") for s in scored),
+            "value_ok": value_ok, "card": card, "card_ok": card_ok, "pass": all(verdicts) if verdicts else None,
+        })
+    return rows
+
+
+def ledger_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    by: dict[str, dict[str, int]] = {}
+    for r in rows:
+        b = by.setdefault(r["handling"], {"instances": 0, "pass": 0})
+        b["instances"] += 1
+        b["pass"] += int(bool(r["pass"]))
+    return {"instances": len(rows), "pass": sum(bool(r["pass"]) for r in rows),
+            "card_partial_for_judge": sum(r["card"] == "partial" for r in rows), "by_handling": dict(sorted(by.items()))}
+
+
+# --------------------------------------------------------------------------- counterexamples (R3, dev only)
+def counterexamples(cmp: Comparison, limit: int = 20) -> list[dict[str, Any]]:
+    """{key, var, out, expected} for differing cells, in a stable order. Never call on the test variant."""
+    out = []
+    for ds, d in sorted(cmp.datasets.items()):
+        j = d.cells.join(d.exp.select(["_E", *d.key]), on="_E").sort("_E", "var")
+        for r in j.iter_rows(named=True):
+            out.append({"dataset": ds, "key": {k: r[k] for k in d.key}, "var": r["var"], "out": r["actual"], "expected": r["expected"]})
+            if len(out) >= limit:
+                return out
+    return out
+
+
+# --------------------------------------------------------------------------- CLI
+def is_test(expected_dir: Path, ledger: dict[str, Any] | None) -> bool:
+    return "test" in (expected_dir.name, expected_dir.parent.name) or bool(ledger and ledger.get("variant") == "test")
+
+
+def load_cards(d: Path | None) -> tuple[list[dict[str, Any]], int]:
+    if d is None:
+        return [], 0
+    cards, invalid = [], 0
+    for p in sorted(d.rglob("step.json")):
+        c, errors = cardtool.load(p)
+        errors = errors or cardtool.validate(c)
+        if errors:
+            invalid += 1
+        else:
+            cards.append(c)
+    return cards, invalid
+
+
+def evaluate(out_dir: Path, expected_dir: Path, ledger_path: Path | None = None, cards_dir: Path | None = None,
+             results_dir: Path | None = None, allow_test: bool = False) -> dict[str, Any]:
+    ledger = json.loads(ledger_path.read_text(encoding="utf-8")) if ledger_path else None
+    sealed = is_test(expected_dir, ledger)
+    if sealed and not allow_test:
+        raise EvalError("the test variant is sealed until the experiment ends (pass --allow-test to get counts only)")
+    cmp = compare(load_dir(out_dir), load_dir(expected_dir))
+    result: dict[str, Any] = {"sealed": sealed, "zero_diff": cmp.zero_diff, "absent_datasets": cmp.absent,
+                              "unexpected_datasets": cmp.unexpected,
+                              "datasets": {ds: d.summary() for ds, d in cmp.datasets.items()}}
+    rows: list[dict[str, Any]] = []
+    if ledger is not None:
+        cards, invalid = load_cards(cards_dir)
+        rows = score_ledger(cmp, ledger, cards)
+        result["ledger"] = ledger_summary(rows) | {"cards": len(cards), "cards_invalid": invalid}
+        if not sealed:
+            result["instances"] = rows
+    if results_dir is not None and not sealed:
+        results_dir.mkdir(parents=True, exist_ok=True)
+        cells = [d.cells.join(d.exp.select(["_E", *[c for c in ("_R", "USUBJID") if c in d.exp.columns]]), on="_E", how="left")
+                 .with_columns(pl.lit(ds).alias("dataset")) for ds, d in cmp.datasets.items()]
+        recs = [d.missing.select(["_E", "USUBJID"]).with_columns(pl.lit(ds).alias("dataset"), pl.lit("missing_record").alias("reason"))
+                for ds, d in cmp.datasets.items() if "USUBJID" in d.exp.columns]
+        pl.concat([*cells, *recs], how="diagonal_relaxed").write_parquet(results_dir / "cells.parquet")
+        if rows:
+            pl.DataFrame(rows).write_parquet(results_dir / "instances.parquet")
+        (results_dir / "summary.json").write_bytes((json.dumps(result, indent=1, sort_keys=True) + "\n").encode("utf-8"))
+    return result
+
+
+def _pass(d: DatasetDiff, e: int) -> int:
+    return int(d.pairs.filter(pl.col("_E") == e)["_PASS"][0])
+
+
+def selfcheck(ref: Path, variant: str) -> dict[str, Any]:
+    """Counts only: the expected data against itself and against its clean pool (judge-side; dev only).
+
+    Self: every ledger cell must resolve to one expected record and match. Clean pool vs variant:
+    the differing cells are the traps' footprint (compare with the ledger's expected_cells count).
+    """
+    if variant == "test":
+        raise EvalError("the test variant is sealed until the experiment ends")
+    exp_dir = ref / "expected" / variant / "sdtm"
+    ledger = json.loads((ref / "ledger" / f"{variant}.json").read_text(encoding="utf-8"))
+    exp = load_dir(exp_dir)
+    same = compare(exp, exp)
+    rows = score_ledger(same, ledger, [])
+    clean = compare(load_dir(ref / ledger["pool"] / "sdtm"), exp)
+    sums = {ds: d.summary() for ds, d in clean.datasets.items()}
+    # Attribution: every difference between the clean pool and the variant must be a ledgered trap.
+    trapped = {i["subject"] for i in ledger["instances"] if i["subject"] != "*"}
+    led = {(c["dataset"], c["row"], c["var"]) for i in ledger["instances"] for c in i["expected_cells"] if "row" in c}
+    unexplained_cells = unexplained_records = unseen = 0
+    where: dict[str, int] = {}
+    for ds, d in clean.datasets.items():
+        has_row = "_R" in d.exp.columns
+        cells = d.cells.join(d.exp.select(["_E", *(["_R"] if has_row else []), "USUBJID"]), on="_E")
+        for r in cells.iter_rows(named=True):
+            explained = (ds, r["_R"], r["var"]) in led if has_row else r["USUBJID"] in trapped
+            if not explained:
+                unexplained_cells += 1
+                k = f"{ds}.{r['var']}:{'trapped' if r['USUBJID'] in trapped else 'untrapped'}:pass{_pass(d, r['_E'])}"
+                where[k] = where.get(k, 0) + 1
+        gone = d.missing
+        unexplained_records += gone.filter(~pl.col("USUBJID").is_in(list(trapped))).height
+        unexplained_records += d.extra.filter(~pl.col("USUBJID").is_in(list(trapped))).height
+        if has_row:
+            seen = {(ds, r["_R"], r["var"]) for r in cells.iter_rows(named=True)}
+            gone_rows = set(gone["_R"].to_list())
+            unseen += sum(1 for (cds, row, var) in led if cds == ds and var in d.cols
+                          and row not in gone_rows and (cds, row, var) not in seen)
+    return {
+        "attribution": {"diff_cells_not_in_ledger": unexplained_cells, "records_outside_trapped_subjects": unexplained_records,
+                        "ledger_cells_not_seen": unseen, "not_in_ledger_by_variable": dict(sorted(where.items()))},
+        "variant": variant, "self_zero_diff": same.zero_diff,
+        "ledger_instances": len(rows), "ledger_cells_scored": sum(r["cells"] for r in rows),
+        "ledger_cells_ok": sum(r["cells_ok"] for r in rows),
+        "ledger_expected_cells": sum(len(c.get("vars", {})) or 1 for i in ledger["instances"] for c in i["expected_cells"]),
+        "clean_vs_variant": {"cells_differ": sum(s["cells_differ"] for s in sums.values()),
+                             "missing_records": sum(s["missing_records"] for s in sums.values()),
+                             "extra_records": sum(s["extra_records"] for s in sums.values()),
+                             "paired_by_fallback": sum(s["paired_by_fallback"] for s in sums.values()),
+                             "by_dataset": {ds: s["cells_differ"] for ds, s in sums.items() if s["cells_differ"]}},
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="eval.diff", description=__doc__.splitlines()[0])
+    parser.add_argument("out", type=Path, nargs="?")
+    parser.add_argument("expected", type=Path, nargs="?")
+    parser.add_argument("--selfcheck", choices=["dev", "test"], help="counts-only check of $REFERENCE_DIR expected data + ledger")
+    parser.add_argument("--ledger", type=Path)
+    parser.add_argument("--cards", type=Path)
+    parser.add_argument("--out", dest="results", type=Path)
+    parser.add_argument("--allow-test", action="store_true")
+    args = parser.parse_args(argv)
+    if args.selfcheck:
+        try:
+            ref = os.environ.get("REFERENCE_DIR")
+            if not ref:
+                raise EvalError("REFERENCE_DIR is not set (use uv run --env-file .env)")
+            out = selfcheck(Path(ref), args.selfcheck)
+        except EvalError as exc:
+            sys.stdout.write(json.dumps({"error": str(exc)}) + "\n")
+            return 2
+        sys.stdout.write(json.dumps(out, indent=1, sort_keys=True) + "\n")
+        return 0
+    if args.out is None or args.expected is None:
+        parser.error("OUT and EXPECTED are required unless --selfcheck is given")
+    try:
+        result = evaluate(args.out, args.expected, args.ledger, args.cards, args.results, args.allow_test)
+    except EvalError as exc:
+        sys.stdout.write(json.dumps({"error": str(exc)}) + "\n")
+        return 2
+    if result["sealed"]:
+        result = {k: result[k] for k in ("sealed", "zero_diff", "ledger") if k in result}
+    sys.stdout.write(json.dumps(result, indent=1, sort_keys=True) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,20 @@
+# How eval.diff pairs an output record with an expected record, per dataset.
+# key: tried first. Records that share a key value (ties, e.g. two AEs with the same term and
+#   dates) are paired by content within the group: the pairing with the fewest differing cells
+#   (tie_order itself not counted),
+#   equal cases decided by tie_order. The summary reports the ties.
+# tie_order: the dataset's --SEQ; if the output lacks it, the output's row order is used.
+# fallback: tried on the records still unpaired, only where it is unique on both sides.
+# Keys prefer collected identity over derived variables, so a wrong derived value
+# (for example --SEQ) shows up as one wrong cell, not as a missing plus an extra record.
+version: 1
+datasets:
+  dm:     {key: [USUBJID]}
+  ae:     {key: [USUBJID, AETERM, AESTDTC, AEENDTC], fallback: [USUBJID, AESEQ], tie_order: [AESEQ]}
+  ex:     {key: [USUBJID, EXTRT, EXSTDTC, EXENDTC], fallback: [USUBJID, EXSEQ], tie_order: [EXSEQ]}
+  ds:     {key: [USUBJID, DSCAT, DSDECOD, DSSTDTC], fallback: [USUBJID, DSSEQ], tie_order: [DSSEQ]}
+  sv:     {key: [USUBJID, VISITNUM], fallback: [USUBJID, VISIT, SVSTDTC]}
+  vs:     {key: [USUBJID, VSTESTCD, VISITNUM, VSTPTNUM], fallback: [USUBJID, VSSEQ], tie_order: [VSSEQ]}
+  suppdm: {key: [USUBJID, QNAM]}
+  suppae: {key: [USUBJID, IDVARVAL, QNAM]}
+  suppds: {key: [USUBJID, IDVARVAL, QNAM]}

@@ -64,7 +64,8 @@ def test_variant_ledger_and_bundle(ref: Path) -> None:
     assert b'CodedValue="1"' in xml and (b"-JAN-2014" in xml or b"-DEC-2013" in xml)   # S05 codes, S07 text dates
     assert (ref / "ledger" / "dev.sha256").read_text().strip() == bi.sha256((ref / "ledger" / "dev.json").read_bytes())
     exp = pl.read_parquet(ref / "expected" / "dev" / "sdtm" / "dm.parquet")
-    assert not [c for c in exp.columns if c.startswith("_") or c.startswith("CRF_")]
+    assert not [c for c in exp.columns if (c.startswith("_") and c != "_ROW") or c.startswith("CRF_")]
+    assert "_ROW" in exp.columns and h04[0]["row"] in exp["_ROW"].to_list()   # ledger rows resolve (eval.diff)
 
 
 def test_variant_is_deterministic(ref: Path) -> None:

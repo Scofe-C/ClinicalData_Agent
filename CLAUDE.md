@@ -124,7 +124,8 @@ uv run --env-file .env python -m datagen.reference_derive --pool pool80|test80  
 uv run --env-file .env python -m datagen.natural_baseline --pool pool80|test80   # natural trap situations (counts)
 uv run --env-file .env python -m datagen.inject_traps --variant dev|test         # trap variants, expected SDTM, ledger (ADR 0007)
 uv run --env-file .env python -m datagen.inject_traps --check                    # test ledger still matches its lock (match/mismatch only)
-uv run python -m eval.diff <out> <ref>                                    (planned, P4)
+uv run --env-file .env python -m eval.diff <out> <expected> [--ledger L] [--cards DIR] [--out DIR]   # judge: cells + ledger + cards; test refused
+uv run --env-file .env python -m eval.diff --selfcheck dev                # expected/ledger consistency, counts only
 uv run python -m runner --config experiments/<cfg>.yaml                    (planned, P4)
 uv run python -m tools.parity collect|compare ...                          # Windows/Linux parity (ADR 0002)
 uv run pytest

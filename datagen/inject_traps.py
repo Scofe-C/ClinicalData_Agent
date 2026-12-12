@@ -495,7 +495,8 @@ def run(ref: Path, variant: str, write: bool = True) -> dict[str, Any]:
         exp = ref / "expected" / variant / "sdtm"
         exp.mkdir(parents=True, exist_ok=True)
         for ds, df in combined.derived.items():
-            df.drop([c for c in df.columns if c.startswith("_")]).write_parquet(exp / f"{ds}.parquet")
+            # _ROW stays: it is the ledger's row id, which eval.diff resolves (judge-side data only; P4a U2)
+            df.drop([c for c in df.columns if c.startswith("_") and c != "_ROW"]).write_parquet(exp / f"{ds}.parquet")
         led = ref / "ledger"
         led.mkdir(parents=True, exist_ok=True)
         (led / f"{variant}.json").write_bytes(lb)
