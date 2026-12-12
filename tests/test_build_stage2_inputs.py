@@ -46,3 +46,12 @@ def test_bundle_manifest_and_neutral_text(tmp_path: Path) -> None:
         if f["path"].endswith(".md"):
             text = (tmp_path / f["path"]).read_text(encoding="utf-8").replace("Pooled", "")   # CDISC label wording
             assert not FORBIDDEN.search(text), f["path"]
+
+
+def test_expected_adsl_is_an_input_withheld_from_adsl_runs(tmp_path: Path) -> None:
+    v = pl.DataFrame({"dataset": ["adae"], "variable": ["AESEQ"], "label": ["Sequence Number"], "type": ["float"]})
+    adsl = pl.DataFrame({"USUBJID": ["A"], "TRTSDT": [None]})
+    m = b2.write_bundle(tmp_path, {"dm": pl.DataFrame({"USUBJID": ["A"]})}, v, adsl)
+    f = next(f for f in m["files"] if f["path"] == "adam/adsl.parquet")
+    assert f["withheld_for"] == ["adsl"] and pl.read_parquet(tmp_path / f["path"]).equals(adsl)
+    assert all("withheld_for" not in g for g in m["files"] if g is not f)

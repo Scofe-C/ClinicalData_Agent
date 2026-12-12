@@ -1,0 +1,13 @@
+# P4b U7d: stage-2 advs on the dev variant (expected ADSL as an input; traps: C10/C14 ASK, C12/C13 FIX; stage-1 traps carried).
+name: stage2-dev-advs-opus
+stage: 2
+variant: dev
+arm: A
+datasets: [advs]
+model: opus
+agent_prompt: agent/prompts/adam-deriver.v1.md
+lookup_prompt: agent/prompts/knowledge-lookup.v1.md
+max_rounds: 3
+budget_usd: 3.0
+task_template: agent/prompts/task-stage2.v3.md
+resume_session: true

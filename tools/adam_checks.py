@@ -226,12 +226,16 @@ def load(folder: Path | None) -> dict[str, pl.DataFrame]:
     return {p.stem.lower(): pl.read_parquet(p) for p in sorted(folder.glob("*.parquet"))}
 
 
-def evaluate(adam: dict[str, pl.DataFrame], sdtm: dict[str, pl.DataFrame]) -> dict[str, Any]:
-    """Run every rule on every dataset in scope: (summary, details). Details hold failing row keys."""
+def evaluate(adam: dict[str, pl.DataFrame], sdtm: dict[str, pl.DataFrame],
+             context: dict[str, pl.DataFrame] | None = None) -> dict[str, Any]:
+    """Run every rule on every dataset in scope: (summary, details). Details hold failing row keys.
+    CONTEXT: input analysis datasets (the given ADSL of an ADAE or ADVS task); rules read them, but only ADAM is checked."""
     statuses: Counter[str] = Counter()
     issues, details = [], []
+    checked = list(adam)
+    adam = {**(context or {}), **adam}
     for rule in RULES:
-        targets = [d for d in adam if rule.scope == "ALL" or (rule.scope == "ADSL") == (d == "adsl")]
+        targets = [d for d in checked if rule.scope == "ALL" or (rule.scope == "ADSL") == (d == "adsl")]
         if rule.cdisc_id == 1 and "adsl" not in adam:
             statuses["ISSUE REPORTED"] += 1
             issues.append({"dataset": "ADSL", "core_id": rule.core_id, "cdisc_rule_id": str(rule.cdisc_id),
@@ -257,14 +261,14 @@ def evaluate(adam: dict[str, pl.DataFrame], sdtm: dict[str, pl.DataFrame]) -> di
                                 "rows": bad.select(["_ROWNUM", *keys]).head(50).to_dicts()})
         statuses["ISSUE REPORTED" if failed else ("SUCCESS" if ran else "SKIPPED")] += 1
     summary = {"engine": VERSION, "standard": "adamig", "version": "1-3",
-               "datasets": {d.upper(): df.height for d, df in sorted(adam.items())},
+               "datasets": {d.upper(): adam[d].height for d in sorted(checked)},
                "rule_status_counts": {s: statuses.get(s, 0) for s in STATUSES},
                "issues": sorted(issues, key=lambda i: (i["core_id"], i["dataset"])), "execution_errors": []}
     return {"summary": summary, "details": details}
 
 
-def validate(adam_dir: Path, out: Path, sdtm_dir: Path | None = None) -> dict[str, Any]:
-    res = evaluate(load(adam_dir), load(sdtm_dir))
+def validate(adam_dir: Path, out: Path, sdtm_dir: Path | None = None, context_dir: Path | None = None) -> dict[str, Any]:
+    res = evaluate(load(adam_dir), load(sdtm_dir), load(context_dir))
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(res, indent=1, default=str) + "\n", encoding="utf-8")
     return res["summary"]

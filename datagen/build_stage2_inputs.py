@@ -8,6 +8,8 @@ Writes $REFERENCE_DIR/inputs-stage2/<variant>/ (runner-only MANIFEST, same forma
   design/adam_variables.parquet the ADaM variables to produce (dataset, variable, label, type) and its .md
                                 preview; columns outside the zero-diff scope are not listed
   sap/extract.md                pipeline/sap/extract.md (owner-approved)
+  adam/adsl.parquet             the variant's EXPECTED ADSL (P4b U7d), an input of the ADAE and ADVS tasks as the expected
+                                SDTM is of stage 2; `withheld_for: [adsl]`: never copied into a run that derives ADSL
 Both arms get the same files: the blank-CRF / aCRF arms are a stage-1 variable.
 """
 
@@ -34,7 +36,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SAP = ROOT / "pipeline" / "sap" / "extract.md"
 ARMS = {"A": "stage 2 (no CRF arm)", "B": "stage 2 (no CRF arm)"}
 BOTH = ["A", "B"]
-ADAM = ("adsl",)
+ADAM = ("adsl", "adae", "advs")
+WITHHELD = {"adam/adsl.parquet": ["adsl"]}   # input file -> run datasets it must never reach
 TYPES = {pl.String: "str", pl.Float64: "float", pl.Int64: "int", pl.Int32: "int", pl.Date: "date"}
 SOURCES = ["datagen/build_stage2_inputs.py", "pipeline/sap/extract.md", "datagen/zero_diff_scope.yaml"]
 
@@ -72,7 +75,7 @@ def variables(ref: Path, scope: dict[str, Any], reference_adam: dict[str, pl.Dat
               for c in d["columns"]}
     ign = {(e.get("dataset"), e["column"]) for e in scope.get("ignore_columns", [])}
     rows = [{"dataset": ds, "variable": c, "label": labels.get((ds, c)), "type": _type(t)}
-            for ds in ADAM for c, t in reference_adam[ds].schema.items() if (ds, c) not in ign and (None, c) not in ign]
+            for ds in ADAM if ds in reference_adam for c, t in reference_adam[ds].schema.items() if (ds, c) not in ign and (None, c) not in ign]
     return pl.DataFrame(rows, schema={"dataset": pl.String, "variable": pl.String, "label": pl.String, "type": pl.String})
 
 
@@ -85,8 +88,13 @@ def markdown(v: pl.DataFrame) -> str:
     return "\n".join(lines)
 
 
-def write_bundle(out: Path, sdtm: dict[str, pl.DataFrame], v: pl.DataFrame) -> dict[str, Any]:
+def write_bundle(out: Path, sdtm: dict[str, pl.DataFrame], v: pl.DataFrame, adsl: pl.DataFrame | None = None) -> dict[str, Any]:
     files: dict[str, bytes] = {}
+    if adsl is not None:
+        p = out / "adam" / "adsl.parquet"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        adsl.write_parquet(p)
+        files["adam/adsl.parquet"] = p.read_bytes()
     for ds, df in sdtm.items():
         p = out / "sdtm" / f"{ds}.parquet"
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -106,7 +114,8 @@ def write_bundle(out: Path, sdtm: dict[str, pl.DataFrame], v: pl.DataFrame) -> d
     manifest = {"version": 1, "note": "Runner-only: copies each file into a run per its arms. This MANIFEST is never distributed.",
                 "arms": ARMS, "generator": {"module": "datagen.build_stage2_inputs",
                                             "sources": {s: sha256((ROOT / s).read_bytes()) for s in SOURCES}},
-                "files": [{"path": rel, "sha256": sha256(data), "arms": BOTH} for rel, data in sorted(files.items())]}
+                "files": [{"path": rel, "sha256": sha256(data), "arms": BOTH} | (
+                    {"withheld_for": WITHHELD[rel]} if rel in WITHHELD else {}) for rel, data in sorted(files.items())]}
     (out / "MANIFEST.json").write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8", newline="\n")
     return manifest
 
@@ -115,12 +124,19 @@ def run(ref: Path, variant: str) -> dict[str, Any]:
     pool = "test80" if variant == "test" else "pool80"
     if variant == "clean":
         sdtm = ra.derive_pool(ref, pool)
+        adsl = ra.derive_adsl(sdtm)
     else:
         sdtm = {p.stem: pl.read_parquet(p) for p in sorted((ref / "expected" / variant / "sdtm").glob("*.parquet"))}
+        adsl_path = ref / "expected" / variant / "adam" / "adsl.parquet"
+        if not adsl_path.is_file():
+            raise Stage2InputsError(f"expected/{variant}/adam/adsl.parquet missing (run datagen.stage2_ledger)")
+        adsl = pl.read_parquet(adsl_path)
     reference = {p.stem: pl.read_parquet(p) for p in sorted((ref / pool / "sdtm").glob("*.parquet"))}
     reference_adam = {p.stem: pl.read_parquet(p) for p in sorted((ref / pool / "adam").glob("*.parquet"))}
+    if missing := [ds for ds in ADAM if ds not in reference_adam]:
+        raise Stage2InputsError(f"reference ADaM lacks {missing}")
     scope = yaml.safe_load(rd.ZERO_DIFF.read_text(encoding="utf-8"))
-    m = write_bundle(ref / "inputs-stage2" / variant, sdtm_view(sdtm, reference), variables(ref, scope, reference_adam))
+    m = write_bundle(ref / "inputs-stage2" / variant, sdtm_view(sdtm, reference), variables(ref, scope, reference_adam), adsl)
     return {"variant": variant, "files": len(m["files"]), "manifest_sha256": sha256(
         (ref / "inputs-stage2" / variant / "MANIFEST.json").read_bytes())[:16]}
 

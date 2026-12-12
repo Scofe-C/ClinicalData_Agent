@@ -10,7 +10,7 @@ from typing import Any
 import yaml
 
 STAGE1_DATASETS = ("dm", "ae", "ex", "ds", "sv", "vs")
-STAGE2_DATASETS = ("adsl",)
+STAGE2_DATASETS = ("adsl", "adae", "advs")
 DATASETS = {1: STAGE1_DATASETS, 2: STAGE2_DATASETS}
 VARIANTS = ("clean", "dev", "test")
 

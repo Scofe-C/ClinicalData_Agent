@@ -297,7 +297,7 @@ def test_config_errors(doc: dict[str, Any]) -> None:
 def test_agent_visible_text_is_neutral(tmp_path: Path, ref: Path) -> None:
     texts = [(loop.REPO / "agent" / "prompts" / n).read_text(encoding="utf-8")
              for n in ("sdtm-mapper.v1.md", "knowledge-lookup.v1.md", "task-stage1.v1.md", "adam-deriver.v1.md",
-                       "task-stage2.v1.md", "task-stage2.v2.md")] + [task.lookup("dm")]
+                       "task-stage2.v1.md", "task-stage2.v2.md", "task-stage2.v3.md")] + [task.lookup("dm")]
     texts += [task.compose("adsl", 1, 3, knowledge=False, checks=({"status": "succeeded", "issues": []}, None), previous=None,
                            counterexamples=None, template=loop.REPO / "agent" / "prompts" / "task-stage2.v1.md",
                            conformance="ADaM checks")]
@@ -576,3 +576,35 @@ def test_task_ends_when_only_the_card_fails(ref2: Path, runkw: dict[str, Any]) -
     assert rec["result"]["datasets"]["adsl"] == {"accepted": False, "rounds_used": 1, "r2_condition": "knowledge",
                                                  "stopped": "values_correct_card_failed"}
     assert len(rec["rounds"]) == 1 and len(agent.prompts) == 2
+
+
+def test_withheld_input_never_reaches_a_run_that_derives_it(tmp_path: Path) -> None:
+    d = tmp_path / "bundle"
+    files = {"sdtm/dm.parquet": b"dm", "adam/adsl.parquet": b"adsl"}
+    for rel, data in files.items():
+        (d / rel).parent.mkdir(parents=True, exist_ok=True)
+        (d / rel).write_bytes(data)
+    (d / "MANIFEST.json").write_text(json.dumps({"arms": {"A": "a"}, "files": [
+        {"path": r, "sha256": _sha(b), "arms": ["A"]} | ({"withheld_for": ["adsl"]} if r.startswith("adam/") else {})
+        for r, b in files.items()]}), encoding="utf-8")
+    seen = {}
+    for i, ds in enumerate((["adae", "advs"], ["adsl", "adae"], None)):
+        b = sandbox.build(d, "A", f"w{i}", tmp_path / "runs", datasets=ds)
+        try:
+            seen[str(ds)] = (b.box / "inputs" / "adam" / "adsl.parquet").is_file()
+        finally:
+            sandbox.remove(b)
+    assert seen == {"['adae', 'advs']": True, "['adsl', 'adae']": False, "None": False}
+
+
+def test_adam_checks_read_the_input_adsl_but_check_only_the_output() -> None:
+    from tools import adam_checks
+
+    adae = pl.DataFrame({"STUDYID": ["S"], "USUBJID": ["S09"], "AESEQ": [1.0]})
+    adsl = pl.DataFrame({"STUDYID": ["S"], "USUBJID": ["S01"]})
+    alone = adam_checks.evaluate({"adae": adae}, {})["summary"]
+    assert any(i["cdisc_rule_id"] == "1" for i in alone["issues"])                 # no ADSL at all
+    given = adam_checks.evaluate({"adae": adae}, {}, {"adsl": adsl})["summary"]
+    assert not any(i["cdisc_rule_id"] == "1" for i in given["issues"])
+    assert any(i["cdisc_rule_id"] == "256" and i["dataset"] == "ADAE" for i in given["issues"])   # S09 not in ADSL
+    assert given["datasets"] == {"ADAE": 1} and not any(i["dataset"] == "ADSL" for i in given["issues"])

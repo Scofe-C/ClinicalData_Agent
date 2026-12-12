@@ -56,11 +56,12 @@ def default_core(data_dir: Path, report: Path) -> dict[str, Any]:
     return core.validate(data_dir, "sdtmig", "3-4", report)
 
 
-def adam_conformance(sdtm_dir: Path) -> CoreFn:
-    """Stage 2: the ADaM conformance subset (CORE has no ADaMIG rules, K39), with the run's SDTM for DM checks."""
+def adam_conformance(sdtm_dir: Path, adam_inputs: Path | None = None) -> CoreFn:
+    """Stage 2: the ADaM conformance subset (CORE has no ADaMIG rules, K39), with the run's SDTM for DM checks and
+    the input ADSL (ADAE and ADVS tasks) for the checks against ADSL."""
     from tools import adam_checks
 
-    return lambda data_dir, report: adam_checks.validate(data_dir, report, sdtm_dir)
+    return lambda data_dir, report: adam_checks.validate(data_dir, report, sdtm_dir, adam_inputs)
 
 
 def core_version() -> str | None:
@@ -183,12 +184,12 @@ def run(cfg: RunConfig, agent: Any, ref: Path, *, runs_root: Path | None = None,
     t0 = time.monotonic()
     run_id = f"{started:%Y%m%d-%H%M%S}-{cfg.name}-{uuid.uuid4().hex[:6]}"
     root = runs_root or sandbox.runs_root()
-    b = sandbox.build(vp.inputs, cfg.arm, uuid.uuid4().hex[:12], root)
+    b = sandbox.build(vp.inputs, cfg.arm, uuid.uuid4().hex[:12], root, datasets=list(cfg.datasets))
     conformance = "CORE"
     if cfg.stage == 2:   # the ADaM checks replace CORE in the round (owner decision, P4b)
         from tools import adam_checks
 
-        core_fn = adam_fn or adam_conformance(b.box / "inputs" / "sdtm")
+        core_fn = adam_fn or adam_conformance(b.box / "inputs" / "sdtm", b.box / "inputs" / "adam")
         core_version_fn = lambda: adam_checks.VERSION   # noqa: E731
         conformance = "ADaM checks"
     judge = b.run_dir / "judge"

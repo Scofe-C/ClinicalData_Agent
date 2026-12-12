@@ -116,8 +116,10 @@ def _wrapper(python: Path, launch: Path, box: Path, log: Path) -> str:
 
 
 def build(inputs_dir: Path, arm: str, run_id: str, root: Path, knowledge: bool = False,
-          python: Path | None = None) -> Box:
-    """Copy one variant's inputs for ARM, the rulings, and the agent tools into a fresh run directory."""
+          python: Path | None = None, datasets: list[str] | None = None) -> Box:
+    """Copy one variant's inputs for ARM, the rulings, and the agent tools into a fresh run directory.
+    A file the MANIFEST marks `withheld_for` (e.g. the expected ADSL, an input of ADAE and ADVS) is left out
+    when the run derives any of those DATASETS; DATASETS None (unknown) leaves it out too."""
     manifest_path = inputs_dir / "MANIFEST.json"
     if not manifest_path.is_file():
         raise SandboxError("the inputs bundle has no MANIFEST.json")
@@ -130,6 +132,8 @@ def build(inputs_dir: Path, arm: str, run_id: str, root: Path, knowledge: bool =
     b = Box(run_dir, run_dir / "box", run_dir / "toolhome", knowledge, arm)
     for f in manifest["files"]:
         if arm not in f["arms"]:
+            continue
+        if f.get("withheld_for") and (datasets is None or set(f["withheld_for"]) & set(datasets)):
             continue
         data = (inputs_dir / f["path"]).read_bytes()
         if sha256(data) != f["sha256"]:
