@@ -64,7 +64,9 @@ def agree(agent_define: Path | None, expected: dict[str, pl.DataFrame], columns:
             if c is None:
                 continue
             s = df[col]
-            mark("type", KINDS.get(c["data_type"] or "", "?") == _kind(s.dtype))
+            declared, actual = KINDS.get(c["data_type"] or "", "?"), _kind(s.dtype)
+            # ADaM numeric dates: a date or datetime declared integer/float is the usual define convention
+            mark("type", declared == actual or (declared == "number" and actual in ("date", "datetime")))
             if s.dtype == pl.String and s.drop_nulls().len():
                 longest = int(s.drop_nulls().str.len_chars().max())
                 mark("length", c["length"] is not None and c["length"] >= longest)

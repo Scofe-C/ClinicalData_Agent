@@ -27,7 +27,7 @@ from typing import Any
 import polars as pl
 from lxml import etree
 
-VERSION = "define_check 1"
+VERSION = "define_check 2"
 STATUSES = ["SUCCESS", "ISSUE REPORTED", "SKIPPED", "EXECUTION ERROR"]
 RULES = {
     "DD01": "Dataset has no ItemGroupDef in define.xml",
@@ -41,9 +41,11 @@ RULES = {
     "DD09": "Column declares no origin, or a derived origin without a method",
     "DD10": "No define.xml for the datasets",
 }
+# ADaM analysis dates are numeric with a date display format, so a Date or Datetime column may be declared integer or
+# float (the pilot ADaM define declares all 12 of its *DT variables integer); found in the first live define run
 TYPES = {"text": {pl.String}, "integer": {pl.Int8, pl.Int16, pl.Int32, pl.Int64, pl.UInt8, pl.UInt16, pl.UInt32, pl.UInt64,
-                                          pl.Float32, pl.Float64},
-         "float": {pl.Float32, pl.Float64, pl.Int8, pl.Int16, pl.Int32, pl.Int64}, "date": {pl.Date, pl.String},
+                                          pl.Float32, pl.Float64, pl.Date, pl.Datetime},
+         "float": {pl.Float32, pl.Float64, pl.Int8, pl.Int16, pl.Int32, pl.Int64, pl.Date, pl.Datetime}, "date": {pl.Date, pl.String},
          "datetime": {pl.Datetime, pl.String}, "time": {pl.Time, pl.String}}
 
 

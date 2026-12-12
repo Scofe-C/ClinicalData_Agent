@@ -102,3 +102,14 @@ def test_derived_column_without_a_method(tmp_path: Path) -> None:
     p.write_text(DEFINE.replace(' MethodOID="MT.AGEGR1"', ""), encoding="utf-8")
     res = define_check.evaluate(define_check.read_define(p), {"adsl": _good()})
     assert {i["cdisc_rule_id"]: i["message"] for i in res["issues"]}["DD09"].endswith(": AGEGR1")
+
+
+def test_adam_numeric_dates_may_be_declared_integer(tmp_path: Path) -> None:
+    import datetime as dt
+    p = tmp_path / "d.xml"
+    p.write_text(DEFINE.replace('Name="AGE" DataType="integer"', 'Name="AGE" DataType="integer"'), encoding="utf-8")
+    df = _good().with_columns(pl.lit(dt.date(2014, 1, 2)).alias("AGE"))          # a Date column declared integer
+    res = define_check.evaluate(define_check.read_define(p), {"adsl": df})
+    assert "DD08" not in {i["cdisc_rule_id"] for i in res["issues"]}
+    a = define_agree.agree(p, {"adsl": df}, {"adsl": ["AGE"]})
+    assert a["total"]["type"] == {"checked": 1, "agree": 1}
