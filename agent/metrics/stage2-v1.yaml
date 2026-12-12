@@ -12,6 +12,7 @@ design:
     sdtm: the variant's EXPECTED stage-1 SDTM, limited to the reference columns (ADR 0007)
     adsl: adae and advs tasks also get the variant's expected ADSL (a stage-2 input, like the expected SDTM)
     plan: pipeline/sap/extract.md (owner-approved) and the analysis variable list
+    conventions: design/conventions.md, the settled entries of pipeline/conventions/study-conventions.yaml (added 2026-12-12 before any stage-2 test run; owner-approved re-lock)
   variants:
     dev: development only (prompt and harness work; R3 counterexamples allowed)
     test: the reported results (sealed until the experiment ends; R3 never runs; counts only)
@@ -19,7 +20,7 @@ design:
     r2_condition: {knowledge: knowledge layer at R2, retry: plain second attempt}   # seeded half per run, as stage 1
     model: {primary: sonnet, reference: opus on a subset}
   fixed:
-    harness: task-stage2 (version recorded in the run) + ctool schema + resumed in-round session
+    harness: task-stage2 (v4 from 2026-12-12; version recorded in the run) + ctool schema + resumed in-round session
     agent_prompt: agent/prompts/adam-deriver.v1.md
     conformance: tools.adam_checks (ADaM CR v5.0 / ADaMIG v1.3 subset) in place of CORE (CORE 1.0.0 has no ADaM rules)
     max_rounds: 3

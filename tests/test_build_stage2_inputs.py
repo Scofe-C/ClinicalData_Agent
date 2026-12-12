@@ -40,7 +40,7 @@ def test_bundle_manifest_and_neutral_text(tmp_path: Path) -> None:
     v = pl.DataFrame({"dataset": ["adsl"], "variable": ["AGEGR1"], "label": ["Pooled Age Group 1"], "type": ["str"]})
     m = b2.write_bundle(tmp_path, {"dm": pl.DataFrame({"USUBJID": ["A"]})}, v)
     assert sorted(f["path"] for f in m["files"]) == ["design/adam_variables.md", "design/adam_variables.parquet",
-                                                    "sap/extract.md", "sdtm/dm.parquet"]
+                                                    "design/conventions.md", "sap/extract.md", "sdtm/dm.parquet"]
     assert all(f["arms"] == ["A", "B"] for f in m["files"])
     for f in m["files"]:
         if f["path"].endswith(".md"):
@@ -55,3 +55,25 @@ def test_expected_adsl_is_an_input_withheld_from_adsl_runs(tmp_path: Path) -> No
     f = next(f for f in m["files"] if f["path"] == "adam/adsl.parquet")
     assert f["withheld_for"] == ["adsl"] and pl.read_parquet(tmp_path / f["path"]).equals(adsl)
     assert all("withheld_for" not in g for g in m["files"] if g is not f)
+
+
+def test_conventions_table_lists_only_settled_entries_without_trap_or_engine_detail() -> None:
+    import yaml
+    doc = yaml.safe_load(b2.CONVENTIONS.read_text(encoding="utf-8"))
+    md = b2.conventions_md(doc)
+    ruled = {e["id"] for e in doc["conventions"] if e["status"] == "ruled"}
+    open_ = {e["id"] for e in doc["conventions"] if e["status"] != "ruled"}
+    rows = {ln.split(" | ")[0].lstrip("| ") for ln in md.splitlines() if ln.startswith("| CV-")}
+    assert rows == ruled and not rows & open_ and {"CV-03", "CV-10", "CV-16", "CV-17", "CV-18", "CV-21"} <= open_
+    assert not FORBIDDEN.search(md)
+    for word in ("admiral", "yamaa", "params", "baseline_flag", "expert", "U7", "inclusive"):
+        assert word not in md, word
+    assert "AVISITN > 0" not in md          # change at the Baseline visit stays open
+    assert "| CV-22 |" in md and r"\|BASE\|" in md
+
+
+def test_bundle_carries_the_conventions_table(tmp_path: Path) -> None:
+    v = pl.DataFrame({"dataset": ["adsl"], "variable": ["AGEGR1"], "label": ["Age Group"], "type": ["str"]})
+    m = b2.write_bundle(tmp_path, {"dm": pl.DataFrame({"USUBJID": ["A"]})}, v)
+    assert "design/conventions.md" in {f["path"] for f in m["files"]}
+    assert (tmp_path / "design" / "conventions.md").read_text(encoding="utf-8").startswith("# Study conventions (settled)")

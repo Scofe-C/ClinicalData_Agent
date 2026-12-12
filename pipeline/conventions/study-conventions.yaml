@@ -274,7 +274,7 @@ conventions:
     question: How are CHG and PCHG computed?
     applies_to: [ADVS.CHG, ADVS.PCHG]
     value: {CHG: "AVAL - BASE", PCHG: "(AVAL - BASE) / |BASE| * 100", PCHG_when_BASE_0: missing,
-            only_when: analysis visit after baseline (AVISITN > 0)}
+            not_computed_on: "records without an analysis visit; summary records at the Baseline visit"}
     status: ruled
     params: {pchg_when_base_zero: missing}
     source: [D-022]

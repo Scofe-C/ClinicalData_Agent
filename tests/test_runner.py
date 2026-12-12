@@ -297,7 +297,7 @@ def test_config_errors(doc: dict[str, Any]) -> None:
 def test_agent_visible_text_is_neutral(tmp_path: Path, ref: Path) -> None:
     texts = [(loop.REPO / "agent" / "prompts" / n).read_text(encoding="utf-8")
              for n in ("sdtm-mapper.v1.md", "knowledge-lookup.v1.md", "task-stage1.v1.md", "adam-deriver.v1.md",
-                       "task-stage2.v1.md", "task-stage2.v2.md", "task-stage2.v3.md")] + [task.lookup("dm")]
+                       "task-stage2.v1.md", "task-stage2.v2.md", "task-stage2.v3.md", "task-stage2.v4.md")] + [task.lookup("dm")]
     texts += [task.compose("adsl", 1, 3, knowledge=False, checks=({"status": "succeeded", "issues": []}, None), previous=None,
                            counterexamples=None, template=loop.REPO / "agent" / "prompts" / "task-stage2.v1.md",
                            conformance="ADaM checks")]

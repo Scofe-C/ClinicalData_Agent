@@ -8,6 +8,8 @@ Writes $REFERENCE_DIR/inputs-stage2/<variant>/ (runner-only MANIFEST, same forma
   design/adam_variables.parquet the ADaM variables to produce (dataset, variable, label, type) and its .md
                                 preview; columns outside the zero-diff scope are not listed
   sap/extract.md                pipeline/sap/extract.md (owner-approved)
+  design/conventions.md         the SETTLED entries of pipeline/conventions/study-conventions.yaml (status ruled): topic,
+                                question, value and source only; open entries (traps, pending, ambiguous) are left out
   adam/adsl.parquet             the variant's EXPECTED ADSL (P4b U7d), an input of the ADAE and ADVS tasks as the expected
                                 SDTM is of stage 2; `withheld_for: [adsl]`: never copied into a run that derives ADSL
 Both arms get the same files: the blank-CRF / aCRF arms are a stage-1 variable.
@@ -34,12 +36,14 @@ log = logging.getLogger("datagen.build_stage2_inputs")
 
 ROOT = Path(__file__).resolve().parents[1]
 SAP = ROOT / "pipeline" / "sap" / "extract.md"
+CONVENTIONS = ROOT / "pipeline" / "conventions" / "study-conventions.yaml"
 ARMS = {"A": "stage 2 (no CRF arm)", "B": "stage 2 (no CRF arm)"}
 BOTH = ["A", "B"]
 ADAM = ("adsl", "adae", "advs")
 WITHHELD = {"adam/adsl.parquet": ["adsl"]}   # input file -> run datasets it must never reach
 TYPES = {pl.String: "str", pl.Float64: "float", pl.Int64: "int", pl.Int32: "int", pl.Date: "date"}
-SOURCES = ["datagen/build_stage2_inputs.py", "pipeline/sap/extract.md", "datagen/zero_diff_scope.yaml"]
+SOURCES = ["datagen/build_stage2_inputs.py", "pipeline/sap/extract.md", "datagen/zero_diff_scope.yaml",
+           "pipeline/conventions/study-conventions.yaml"]
 
 
 class Stage2InputsError(RuntimeError):
@@ -88,6 +92,33 @@ def markdown(v: pl.DataFrame) -> str:
     return "\n".join(lines)
 
 
+def _value(v: Any) -> str:
+    if isinstance(v, dict):
+        return "; ".join(f"{str(k).replace('_', ' ')}: {_value(x)}" for k, x in v.items())
+    if isinstance(v, list):
+        return ", ".join(_value(x) for x in v)
+    if isinstance(v, bool):
+        return "yes" if v else "no"
+    return str(v)
+
+
+def conventions_md(doc: dict[str, Any]) -> str:
+    """The settled conventions as one table. Only status `ruled`; only topic, question, value and source, so no trap
+    id, run note, engine hint or open question reaches an agent."""
+    rows = [e for e in doc["conventions"] if e.get("status") == "ruled"]
+    if any(e.get("value") is None for e in rows):
+        raise Stage2InputsError("a settled convention has no value")
+    lines = ["# Study conventions (settled)", "",
+             "Derivation conventions the sponsor has settled for this study. They restate the plan extract and the",
+             "rulings in one place; where a ruling (D-nnn) or the plan is cited, it governs. A convention not listed here",
+             "is not settled: decide it, apply your choice, and log it in the review card.", "",
+             "| id | topic | question | value | source |", "|---|---|---|---|---|"]
+    for e in rows:
+        cells = [e["id"], e["topic"], e["question"], _value(e["value"]), _value(e.get("source") or [])]
+        lines.append("| " + " | ".join(c.replace("|", "\\|") for c in cells) + " |")
+    return "\n".join(lines) + "\n"
+
+
 def write_bundle(out: Path, sdtm: dict[str, pl.DataFrame], v: pl.DataFrame, adsl: pl.DataFrame | None = None) -> dict[str, Any]:
     files: dict[str, bytes] = {}
     if adsl is not None:
@@ -106,6 +137,7 @@ def write_bundle(out: Path, sdtm: dict[str, pl.DataFrame], v: pl.DataFrame, adsl
     files["design/adam_variables.parquet"] = p.read_bytes()
     files["design/adam_variables.md"] = markdown(v).encode("utf-8")
     files["sap/extract.md"] = SAP.read_bytes()
+    files["design/conventions.md"] = conventions_md(yaml.safe_load(CONVENTIONS.read_text(encoding="utf-8"))).encode("utf-8")
     for rel, data in files.items():
         q = out / rel
         q.parent.mkdir(parents=True, exist_ok=True)
