@@ -27,7 +27,7 @@ from typing import Any
 import yaml
 from jsonschema import Draft202012Validator
 
-from eval import diff
+from eval import diff, reasons
 from runner import audit, sandbox, task, trajectory
 from runner.config import RunConfig, unit, variant_paths
 from tools import card as cardtool
@@ -54,6 +54,15 @@ def default_core(data_dir: Path, report: Path) -> dict[str, Any]:
     from tools import core
 
     return core.validate(data_dir, "sdtmig", "3-4", report)
+
+
+def _reasons(output: Path, vp: Any, task_ds: list[str], sealed: bool) -> dict[str, Any]:
+    """The round's difference-reason register (eval.reasons): values-free; on the sealed test variant totals only."""
+    cmp = diff.compare(diff.load_dir(output), diff.load_dir(vp.expected), datasets=task_ds)
+    ledger = json.loads(vp.ledger.read_text(encoding="utf-8")) if vp.ledger else None
+    keys = {ds: v["key"] for ds, v in yaml.safe_load(diff.KEYS.read_text(encoding="utf-8"))["datasets"].items()}
+    reg = reasons.register(cmp, ledger, ledger_keys=keys)
+    return {k: reg[k] for k in ("cells_differing", "by_reason")} if sealed else reg
 
 
 def adam_conformance(sdtm_dir: Path, adam_inputs: Path | None = None) -> CoreFn:
@@ -281,6 +290,7 @@ def run(cfg: RunConfig, agent: Any, ref: Path, *, runs_root: Path | None = None,
                            "cards": cards, "eval": {k: v for k, v in ev.items() if k != "instances"},
                            "instances": [{k: i[k] for k in ("trap_id", "handling", "value_ok", "card", "pass")}
                                          for i in ev.get("instances", []) if i.get("attempted", True)],
+                           "reasons": _reasons(final["output"], vp, task_ds, sealed),
                            "accepted": passed})
             if passed:
                 break
@@ -320,7 +330,7 @@ def run(cfg: RunConfig, agent: Any, ref: Path, *, runs_root: Path | None = None,
         "tokens": tokens, "cost_usd": round(cost, 6),
         "box": {"files_sha256": sha256(json.dumps(b.files, sort_keys=True).encode()),
                 "tools_sha256": sha256(json.dumps(b.tools_sha, sort_keys=True).encode()), "tools_changed": sandbox.changed_tools(b),
-                "persisted_sessions_removed": sum(removed)},
+                "persisted_sessions_removed": sum(removed), "run_dir": b.run_dir.name},
         "function_audit": {"function_files": [{k: f[k] for k in ("path", "name", "implementations", "sha256")} for f in fa["function_files"]],
                            "modules": [{k: m[k] for k in ("path", "sha256", "flags")} for m in fa["modules"]],
                            "callables": sa["callables"], "function_tests": sa["function_tests"], "spec_inputs": sa["spec_inputs"],

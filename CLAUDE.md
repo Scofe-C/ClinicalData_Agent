@@ -133,6 +133,7 @@ uv run --env-file .env python -m datagen.stage2_ledger --check             # sta
 uv run --env-file .env python -m datagen.build_stage2_inputs [--variant clean|dev|test]   # stage-2 agent bundles
 uv run --env-file .env python -m eval.diff --selfcheck dev --stage 2       # stage-2 ledger resolves + every change attributed
 uv run python -m tools.adam_checks validate <adam_dir> --sdtm <sdtm_dir> --out <report>   # ADaM conformance subset (stage 2)
+uv run --env-file .env python -m eval.reasons --backfill experiments/<run_id>   # difference-reason register (also written per round by the runner)
 uv run --env-file .env python -m runner --config experiments/<cfg>.yaml   # repair loop R1-R3 + run record (test refused)
 uv run python -m eval.metrics experiments/*/record.json [--out rows.parquet]   # pre-registered metrics (agent/metrics/v1.yaml)
 uv run python -m tools.parity collect|compare ...                          # Windows/Linux parity (ADR 0002)
