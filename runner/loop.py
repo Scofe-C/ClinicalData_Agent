@@ -125,6 +125,8 @@ def seeds(variant: str) -> tuple[int, int | None]:
 def r2_conditions(cfg: RunConfig) -> dict[str, str]:
     """Which tasks get the knowledge layer at R2 (owner ruling P4a U7). Assigned before any round, from the seed:
     with knowledge_control, a shuffled half (rounded up) gets 'knowledge' and the rest a plain 'retry'."""
+    if cfg.r2_condition:   # a one-dataset run that is part of a seeded split made outside the run
+        return dict.fromkeys(cfg.datasets, cfg.r2_condition)
     if not cfg.knowledge_control:
         return dict.fromkeys(cfg.datasets, "knowledge")
     order = sorted(cfg.datasets)

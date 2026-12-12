@@ -37,17 +37,18 @@ class RunConfig:
     stage: int = 1
     agent: str = "claude"                    # claude | scripted (tests)
     define: bool = False                     # stage 2: the agent composes define.xml; define-vs-data check in round
+    r2_condition: str | None = None          # fixed R2 condition (knowledge | retry), for one-dataset runs that split a set
     extra: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         return {k: getattr(self, k) for k in ("name", "stage", "variant", "arm", "datasets", "model", "agent_prompt",
                                                "lookup_prompt", "task_template", "max_rounds", "budget_usd", "resume_session", "knowledge_control",
-                                               "seed", "agent", "define")}
+                                               "seed", "agent", "define", "r2_condition")}
 
 
 def parse(doc: dict[str, Any]) -> RunConfig:
     known = {"name", "stage", "variant", "arm", "datasets", "model", "agent_prompt", "lookup_prompt", "task_template",
-             "max_rounds", "budget_usd", "resume_session", "knowledge_control", "seed", "agent", "define"}
+             "max_rounds", "budget_usd", "resume_session", "knowledge_control", "seed", "agent", "define", "r2_condition"}
     unknown = sorted(set(doc) - known)
     if unknown:
         raise ConfigError(f"unknown config keys: {unknown}")
@@ -74,12 +75,16 @@ def parse(doc: dict[str, Any]) -> RunConfig:
         raise ConfigError("agent: claude or scripted")
     if doc.get("define") and stage != 2:
         raise ConfigError("define: stage 2 only")
+    if doc.get("r2_condition") not in (None, "knowledge", "retry"):
+        raise ConfigError("r2_condition: knowledge or retry")
+    if doc.get("r2_condition") and doc.get("knowledge_control"):
+        raise ConfigError("r2_condition fixes the R2 condition; knowledge_control draws it: use one")
     return RunConfig(name=doc["name"], variant=doc["variant"], arm=doc["arm"], datasets=ds, model=str(doc["model"]), stage=stage,
                      agent_prompt=doc.get("agent_prompt"), lookup_prompt=doc.get("lookup_prompt"), task_template=doc.get("task_template", RunConfig.task_template),
                      max_rounds=rounds, budget_usd=float(doc.get("budget_usd", 2.0)), agent=doc.get("agent", "claude"),
                      resume_session=bool(doc.get("resume_session", False)),
                      knowledge_control=bool(doc.get("knowledge_control", False)), seed=int(doc.get("seed", 0)),
-                     define=bool(doc.get("define", False)))
+                     define=bool(doc.get("define", False)), r2_condition=doc.get("r2_condition"))
 
 
 def load(path: Path) -> RunConfig:

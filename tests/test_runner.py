@@ -709,3 +709,11 @@ def test_missing_define_is_a_finding_the_agent_sees(ref2: Path, runkw: dict[str,
 def test_define_config_is_stage2_only() -> None:
     with pytest.raises(config.ConfigError, match="stage 2 only"):
         cfg(define=True)
+
+
+def test_fixed_r2_condition_for_split_runs() -> None:
+    assert loop.r2_conditions(cfg(r2_condition="retry")) == {"dm": "retry"}
+    with pytest.raises(config.ConfigError, match="use one"):
+        cfg(r2_condition="retry", knowledge_control=True)
+    with pytest.raises(config.ConfigError, match="knowledge or retry"):
+        cfg(r2_condition="maybe")

@@ -1,0 +1,14 @@
+# Stage 1 on the dev trap variant, one domain per run so the six run in parallel. R2 condition fixed to what
+# the six-domain run would draw (stage1-dev-all-sonnet.yaml, knowledge_control, seed 1): knowledge.
+name: stage1-dev-ds-sonnet
+variant: dev
+arm: A
+datasets: [ds]
+model: sonnet
+agent_prompt: agent/prompts/sdtm-mapper.v1.md
+lookup_prompt: agent/prompts/knowledge-lookup.v1.md
+max_rounds: 3
+budget_usd: 1.0
+task_template: agent/prompts/task-stage1.v2.md
+resume_session: true
+r2_condition: knowledge
