@@ -1,0 +1,276 @@
+# Study conventions — DRAFT for owner review (P4b follow-up, 2026-12-12). Not read by any code yet; not given to agents.
+#
+# One entry per derivation convention that recurs across analysis datasets (ADR 0009, "Reusable conventions").
+# A study fills in each value once; every BDS/OCCDS dataset reuses it. Each entry says where its value comes from and
+# whether it is settled:
+#   ruled           a plan section, a sponsor study rule in pipeline/sap/extract.md, or a ruling D-nnn states it
+#   unruled_trap    deliberately left open so a stage-2 ASK trap stays measurable; `default` is the reference value
+#   ambiguous       ruled, but the wording admits more than one reading (seen in runs)
+#   pending_expert  not stated anywhere; the reference follows a programming convention; see expert_question
+# `admiral` and `yamaa` name the equivalent parameters (admiral 1.6.1 templates; yamaa 0.9.0 spec schema).
+# Values describe what the delivered reference data does; nothing here changes a ruling.
+version: 0
+status: draft
+study: CDISC pilot (pharmaverse), stage 2
+
+principles:   # admiral imputation vignette and programming strategy; consistent with CLAUDE.md "Core data principle"
+  - Every imputed date or time carries an imputation flag (*DTF, *TMF).
+  - A collected date or time component is never changed; imputation only supplies missing components.
+  - A bound on an imputed date (not before / not after) applies only when it lies inside the period the collected parts allow.
+  - The analysis date is the date part of the imputed date-time, so date and date-time agree.
+  - One derivation per variable; conditions are written as rules, never as subject lists or expected values.
+
+conventions:
+  # ------------------------------------------------------------------ exposure and treatment period
+  - id: CV-01
+    topic: dose definition
+    question: Which exposure records count as a dose?
+    applies_to: [ADSL.TRTSDTM, ADSL.TRTEDTM, ADSL.SAFFL, ADAE.LDOSEDTM, ADAE.DOSEON]
+    value: {dose: "EXDOSE > 0, or EXDOSE = 0 when EXTRT = PLACEBO"}
+    status: ruled
+    source: [D-014, D-016]
+    traps: [C16]
+
+  - id: CV-02
+    topic: treatment start
+    question: What is the start of treatment, and how is a missing time completed?
+    applies_to: [ADSL.TRTSDTM, ADSL.TRTSTMF, ADSL.TRTSDT]
+    value: {first_dose_by: [start date-time, EXSEQ], missing_time: first (00:00:00), partial_date: no start date-time}
+    status: ruled
+    source: [D-014]
+    admiral: {derive_vars_dtm: {time_imputation: first, highest_imputation: h}}
+    yamaa: {impute: {type: datetime, time: first}, imputation_flag: {part: time}}
+
+  - id: CV-03
+    topic: treatment end with a missing last end date
+    question: When the last dose has no end date (early discontinuation), what is TRTEDT?
+    applies_to: [ADSL.TRTEDTM, ADSL.TRTEDT, ADSL.TRTDURD, ADAE.TRTEMFL, ADVS.ONTRTFL]
+    value: null
+    default: latest non-missing dose end date-time (an earlier dosing record's end), ties by EXSEQ; missing time 23:59:59
+    status: unruled_trap
+    source: [D-015 (silent on this case by design)]
+    traps: [C15]
+    expert_question: 3
+
+  - id: CV-04
+    topic: treatment duration
+    question: How is treatment duration counted?
+    applies_to: [ADSL.TRTDURD]
+    value: {formula: "TRTEDT - TRTSDT + 1", unit: days}
+    status: ruled
+    source: [D-015]
+
+  # ------------------------------------------------------------------ dates
+  - id: CV-05
+    topic: study day
+    question: How is a study day computed?
+    applies_to: ["*.ADY", ADAE.ASTDY, ADAE.AENDY, ADSL.DTHADY]
+    value: {reference: TRTSDT, day_zero: false}
+    status: ruled
+    source: [D-018, D-019, D-021]
+    yamaa: {study_day: {reference: TRTSDT}}
+
+  - id: CV-06
+    topic: partial start dates (events)
+    question: How is a partial event start date completed?
+    applies_to: [ADAE.ASTDTM, ADAE.ASTDT, ADAE.ASTDTF, ADAE.ASTTMF]
+    value: {day: first, month: January, time: first, not_before: TRTSDT, flags: {date: [D, M], time: [H]}}
+    status: ruled
+    source: [plan extract, adverse events (sponsor study rule)]
+    traps: [C11]
+    admiral: {derive_vars_dtm: {highest_imputation: M, date_imputation: first, time_imputation: first, min_dates: [TRTSDT]}}
+    yamaa: {impute: {day: first, month: 1, time: first, not_before: TRTSDT}, imputation_flag: {part: date}}
+    expert_question: 2
+
+  - id: CV-07
+    topic: partial end dates (events)
+    question: How is a partial event end date completed?
+    applies_to: [ADAE.AENDTM, ADAE.AENDT, ADAE.AENDTF, ADAE.AENTMF]
+    value: {day: last, month: December, time: last (23:59:59), not_after: "earliest of DTHDT and EOSDT"}
+    status: ruled
+    source: [D-019]
+    admiral: {derive_vars_dtm: {highest_imputation: M, date_imputation: last, time_imputation: last, max_dates: [DTHDT, EOSDT]}}
+    yamaa: {impute: {day: last, month: 12, time: last, not_after: "min(DTHDT, EOSDT)"}}
+    expert_question: 2
+
+  - id: CV-08
+    topic: partial death date
+    question: How is a partial death date completed?
+    applies_to: [ADSL.DTHDT, ADSL.DTHDTF]
+    value: {day: first, month: January, flags: [D, M]}
+    status: ruled
+    source: [D-018]
+    admiral: {derive_vars_dt: {highest_imputation: M, date_imputation: first}}
+
+  - id: CV-09
+    topic: disposition dates
+    question: Are partial disposition dates imputed?
+    applies_to: [ADSL.EOSDT, ADSL.SCRFDT, ADSL.FRVDT, ADSL.RANDDT]
+    value: {complete_dates_only: true, imputation: none}
+    status: ruled
+    source: [D-016]
+
+  - id: CV-10
+    topic: duration with an end before the start
+    question: Is one day added, and what is the duration when the end date is before the start date?
+    applies_to: [ADAE.ADURN, ADAE.ADURU]
+    value: {formula: "AENDT - ASTDT + 1", end_before_start: "AENDT - ASTDT (negative, no + 1)"}
+    status: ambiguous
+    source: [D-019 ("+ 1 when not negative")]
+    note: Both dev agents read D-019 as "missing when negative" (P4b U7d). Proposed wording, not applied (owner 2026-12-12)
+      "ADURN = AENDT - ASTDT, plus 1 when AENDT is on or after ASTDT".
+    admiral: {compute_duration: {add_one: true}}   # +1 only when non-negative; a negative result stays negative
+    yamaa: {calendar_duration: {}}                 # negative after a leading minus; the + 1 is written in the spec
+    expert_question: 10
+
+  # ------------------------------------------------------------------ treatment-relative flags
+  - id: CV-11
+    topic: treatment-emergent events
+    question: When is an event treatment emergent?
+    applies_to: [ADAE.TRTEMFL]
+    value: {from: TRTSDT (on or after), to: TRTEDT + 30 days (on or before), compare: ASTDT}
+    status: ruled
+    source: [plan section 11.2, plan extract, adverse events (sponsor study rule)]
+    open_parts:
+      - An event with no start date at all is not stated (admiral flags it Y, "more conservative").
+      - Stage 1 (D-011, SUPPAE.AETRTEM) uses a different rule for partial dates in the first-dose month.
+    admiral: {derive_var_trtemfl: {trt_start_date: TRTSDT, trt_end_date: TRTEDT, end_window: 30}}
+    expert_question: 6
+
+  - id: CV-12
+    topic: on-treatment records
+    question: Which records are on treatment?
+    applies_to: [ADVS.ONTRTFL]
+    value: {from: TRTSDT, to: TRTEDT, exclude: "records at the Baseline analysis visit dated on TRTSDT"}
+    status: ruled
+    source: [D-022]
+    admiral: {derive_var_ontrtfl: {ref_start_date: TRTSDT, ref_end_date: TRTEDT, filter_pre_timepoint: 'AVISIT == "Baseline"'}}
+
+  # ------------------------------------------------------------------ visits and records
+  - id: CV-13
+    topic: analysis visits
+    question: Are visits assigned as collected, or by windows on the study day?
+    applies_to: [ADVS.AVISIT, ADVS.AVISITN]
+    value: {method: as collected, no_analysis_visit: [screening, unscheduled, retrieval, ambulatory ECG], windows: none}
+    status: ruled
+    source: [plan section 8.2, D-021]
+    traps: [C12]
+    admiral: {note: "no windowing function; a study window dataset joined on ADY (vignette Visits and Periods)"}
+    expert_question: 5
+
+  - id: CV-14
+    topic: summary records
+    question: Are repeated measurements summarized, and how are summary records grouped?
+    applies_to: [ADVS.DTYPE, ADVS.AVAL]
+    value: {dtype: AVERAGE, statistic: mean of non-missing AVAL, group_by: [USUBJID, PARAMCD, AVISIT, AVISITN, ADT],
+            no_analysis_visit: own group per date}
+    status: ruled
+    source: [plan extract, vital signs (sponsor study rule)]
+    traps: [C13]
+    admiral: {derive_summary_records: {by_vars: [STUDYID, USUBJID, PARAMCD, AVISITN, AVISIT, ADT, ADY], filter_add: "!is.na(AVAL)"}}
+    expert_question: 9
+
+  - id: CV-15
+    topic: baseline types
+    question: Within which groups is baseline taken?
+    applies_to: [ADVS.BASETYPE]
+    value: {by_timepoint: {815: "LAST: AFTER LYING DOWN FOR 5 MINUTES", 816: "LAST: AFTER STANDING FOR 1 MINUTE",
+                           817: "LAST: AFTER STANDING FOR 3 MINUTES"}, no_timepoint: LAST}
+    status: ruled
+    source: [plan extract, vital signs (sponsor study rule)]
+
+  # ------------------------------------------------------------------ baseline and change
+  # The reference baseline rule has four parts. Only CV-17 is the C10 question; the other parts were left open with
+  # it, and the dev runs lost 4000-6000 ADVS cells on them (P4b U7d). Splitting them is the main proposal of this draft.
+  - id: CV-16
+    topic: baseline candidates
+    question: Which records may be a baseline?
+    applies_to: [ADVS.ABLFL]
+    value: null
+    default: {records: collected only (DTYPE missing), AVAL: non-missing, BASETYPE: non-missing, selection: by date, any visit}
+    status: pending_expert
+    source: [reference convention (admiral ad_advs.R)]
+    admiral: {derive_var_extreme_flag: {filter: "!is.na(AVAL) & ADT <= TRTSDT & !is.na(BASETYPE) & is.na(DTYPE)", mode: last}}
+    yamaa: {baseline_flag: {date: ADT, reference: TRTSDT, source: AVAL, window: {filter: "DTYPE is missing"}}}
+    expert_question: 7
+
+  - id: CV-17
+    topic: baseline on the first-dose day
+    question: Is a date-only record on the first-dose day before the first dose (baseline-eligible)?
+    applies_to: [ADVS.ABLFL, ADVS.BASE]
+    value: null
+    default: {eligible: true (on or before TRTSDT)}
+    status: unruled_trap
+    source: []
+    traps: [C10]
+    yamaa: {baseline_flag: {inclusive: true}}
+    expert_question: 4
+
+  - id: CV-18
+    topic: baseline ties
+    question: Which record wins among eligible records?
+    applies_to: [ADVS.ABLFL]
+    value: null
+    default: {order_by: [ADT, VISITNUM, VSSEQ], pick: last, within: [USUBJID, PARAMCD, BASETYPE]}
+    status: pending_expert
+    source: [reference convention (admiral ad_advs.R)]
+    yamaa: {baseline_flag: {window: {group_by: [USUBJID, PARAMCD, BASETYPE], order_by: [ADT, VISITNUM, VSSEQ]}}}
+    expert_question: 7
+
+  - id: CV-19
+    topic: no baseline
+    question: What happens when a group has no eligible baseline record?
+    applies_to: [ADVS.BASE, ADVS.CHG, ADVS.PCHG]
+    value: {BASE: missing, CHG: missing, PCHG: missing}
+    status: ruled
+    source: [plan section 8.1 ("missing baseline values ... are not imputed")]
+    note: Ruled by the plan but not repeated in D-022; one agent fell back to summary records instead (P4b U7d).
+
+  - id: CV-20
+    topic: baseline value
+    question: Where does BASE come from?
+    applies_to: [ADVS.BASE]
+    value: {BASE: "AVAL of the ABLFL = Y record of the same USUBJID, PARAMCD and BASETYPE, on every record of the group"}
+    status: ruled
+    source: [D-022]
+    admiral: {derive_var_base: {by_vars: [STUDYID, USUBJID, PARAMCD, BASETYPE], source_var: AVAL}}
+
+  - id: CV-21
+    topic: change at the Baseline visit
+    question: Do collected records at the Baseline visit get CHG and PCHG (null or 0)?
+    applies_to: [ADVS.CHG, ADVS.PCHG]
+    value: null
+    default: {CHG: missing, PCHG: missing}
+    status: unruled_trap
+    source: [D-022 (rules only records without a visit and summary records at the Baseline visit)]
+    traps: [C14]
+    admiral: {restrict_derivation: {derivation: derive_var_chg, filter: "AVISITN > 0"}}
+    expert_question: 8
+
+  - id: CV-22
+    topic: change from baseline
+    question: How are CHG and PCHG computed?
+    applies_to: [ADVS.CHG, ADVS.PCHG]
+    value: {CHG: "AVAL - BASE", PCHG: "(AVAL - BASE) / |BASE| * 100", PCHG_when_BASE_0: missing,
+            only_when: analysis visit after baseline (AVISITN > 0)}
+    status: ruled
+    source: [D-022]
+    note: Mathematically equal orders differ in the last binary digit; eval compares ADaM numbers at 12 significant digits.
+    admiral: {derive_var_pchg: {}}
+    expert_question: 11
+
+  - id: CV-23
+    topic: analysis record flag
+    question: Which record represents a visit when there are several?
+    applies_to: [ADVS.ANL01FL]
+    value: {within: [USUBJID, PARAMCD, AVISIT, ATPT, DTYPE], candidates: "analysis visit present and ONTRTFL = Y",
+            order_by: [ADT, AVAL], pick: last}
+    status: ruled
+    source: [D-022]
+    admiral: {derive_var_extreme_flag: {by_vars: [USUBJID, PARAMCD, AVISIT, ATPT, DTYPE], order: [ADT, AVAL], mode: last}}
+
+# How the file would be used (proposal, not decided):
+#   - the judge derivation reads the values instead of hard-coding them;
+#   - the agent bundle gets the ruled entries as one table (replacing scattered prose);
+#   - each stage-2 ASK trap leaves exactly one entry unruled (CV-03 C15, CV-17 C10, CV-21 C14);
+#   - a new study copies the file and fills in every entry before the first spec.
