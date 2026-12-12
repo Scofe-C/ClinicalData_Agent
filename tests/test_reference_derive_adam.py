@@ -142,3 +142,56 @@ def test_adae_refuses_unknown_dosing_frequency() -> None:
     s["ae"] = _ae([{"USUBJID": S1, "AESEQ": 1.0, "AESTDTC": "2014-01-05"}])
     with pytest.raises(ra.DeriveError, match="QD"):
         ra.derive_adae(s, ra.derive_adsl(s))
+
+
+# --------------------------------------------------------------------------- ADVS (P4b U7b)
+VS_COLS = ["STUDYID", "DOMAIN", "USUBJID", "VSSEQ", "VSTESTCD", "VSTEST", "VSPOS", "VSORRES", "VSORRESU", "VSSTRESC",
+           "VSSTRESN", "VSSTRESU", "VSSTAT", "VSLOC", "VSBLFL", "VISITNUM", "VISIT", "VISITDY", "VSDTC", "VSDY", "VSTPT",
+           "VSTPTNUM", "VSELTM", "VSTPTREF"]
+NUM = {"VSSEQ", "VSSTRESN", "VISITNUM", "VISITDY", "VSDY", "VSTPTNUM"}
+
+
+def _vs(rows: list[tuple]) -> pl.DataFrame:
+    keys = ["VSSEQ", "VSTESTCD", "VISIT", "VISITNUM", "VSDTC", "VSTPTNUM", "VSSTRESN"]
+    out = [{c: None for c in VS_COLS} | {"STUDYID": "X", "DOMAIN": "VS", "USUBJID": S1} | dict(zip(keys, r)) for r in rows]
+    for o in out:
+        o["VSTPT"] = {815.0: "AFTER LYING DOWN FOR 5 MINUTES", 816.0: "AFTER STANDING FOR 1 MINUTE"}.get(o["VSTPTNUM"])
+    return pl.DataFrame(out, schema={c: (pl.Float64 if c in NUM else pl.String) for c in VS_COLS})
+
+
+def test_advs_summary_records_baselines_and_changes() -> None:
+    s = _sdtm()                                                   # S1: TRTSDT 2014-01-02, TRTEDT 2014-01-31
+    s["vs"] = _vs([
+        (1.0, "SYSBP", "SCREENING 1", 1.0, "2013-12-20", 815.0, 120.0),
+        (2.0, "SYSBP", "UNSCHEDULED 1.1", 1.1, "2013-12-20", 815.0, 124.0),   # same date, no analysis visit either
+        (3.0, "SYSBP", "BASELINE", 3.0, "2014-01-02", 815.0, 130.0),
+        (4.0, "SYSBP", "BASELINE", 3.0, "2014-01-02", 816.0, 128.0),
+        (5.0, "SYSBP", "WEEK 2", 4.0, "2014-01-16", 815.0, 143.0),
+        (6.0, "WEIGHT", "BASELINE", 3.0, "2014-01-02", None, 70.0),
+        (7.0, "WEIGHT", "WEEK 2", 4.0, "2014-01-16", None, 72.0),
+        (8.0, "HEIGHT", "SCREENING 1", 1.0, "2013-12-20", None, 101.0),
+    ])
+    a = ra.derive_advs(s, ra.derive_adsl(s))
+    assert a.columns == ra.ADVS_ORDER
+    obs = {r["VSSEQ"]: r for r in a.filter(pl.col("DTYPE").is_null()).to_dicts()}
+    avg = {(r["PARAMCD"], r["AVISIT"], r["ADT"]): r for r in a.filter(pl.col("DTYPE") == "AVERAGE").to_dicts()}
+    # C13 summary records: the two same-day records without an analysis visit form ONE group
+    assert len(avg) == 6 and avg[("SYSBP", None, dt.date(2013, 12, 20))]["AVAL"] == 122.0
+    assert avg[("SYSBP", "Baseline", dt.date(2014, 1, 2))]["AVAL"] == 129.0
+    assert avg[("SYSBP", "Week 2", dt.date(2014, 1, 16))]["VSSEQ"] is None and avg[("SYSBP", "Week 2", dt.date(2014, 1, 16))]["ATPTN"] is None
+    # BASETYPE by timepoint; baselines within subject, parameter and BASETYPE
+    assert (obs[3.0]["BASETYPE"], obs[4.0]["BASETYPE"], obs[6.0]["BASETYPE"]) == (
+        "LAST: AFTER LYING DOWN FOR 5 MINUTES", "LAST: AFTER STANDING FOR 1 MINUTE", "LAST")
+    assert {k: v["ABLFL"] for k, v in obs.items()} == {1.0: None, 2.0: None, 3.0: "Y", 4.0: "Y", 5.0: None, 6.0: "Y",
+                                                       7.0: None, 8.0: "Y"}
+    assert (obs[5.0]["BASE"], obs[5.0]["CHG"], obs[5.0]["PCHG"]) == (130.0, 13.0, 10.0)
+    assert (obs[7.0]["CHG"], obs[7.0]["PCHG"]) == (2.0, 2.0 / 70.0 * 100)
+    assert (obs[3.0]["CHG"], obs[1.0]["BASE"], obs[1.0]["CHG"]) == (None, 130.0, None)   # baseline visit; no analysis visit
+    w2 = avg[("SYSBP", "Week 2", dt.date(2014, 1, 16))]
+    assert (w2["BASETYPE"], w2["BASE"], w2["CHG"]) == ("LAST", None, None)               # no observed LAST baseline for SYSBP
+    # on-treatment and analysis flags
+    assert (obs[3.0]["ONTRTFL"], obs[5.0]["ONTRTFL"], obs[1.0]["ONTRTFL"]) == (None, "Y", None)
+    assert (obs[5.0]["ANL01FL"], w2["ANL01FL"], obs[3.0]["ANL01FL"]) == ("Y", "Y", None)
+    assert (obs[8.0]["AVALCAT1"], obs[8.0]["AVALCA1N"], obs[6.0]["AVALCAT1"]) == (">100 cm", 1.0, None)
+    assert (obs[5.0]["AVISITN"], obs[5.0]["ADY"], obs[1.0]["ADY"], obs[5.0]["PARAMN"]) == (2.0, 15.0, -13.0, 1.0)
+    assert obs[5.0]["TRTA"] == "Xan_Lo" and obs[5.0]["PARAM"] == "Systolic Blood Pressure (mmHg)"

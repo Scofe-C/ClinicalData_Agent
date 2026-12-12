@@ -44,8 +44,8 @@ DM_COPY = ["STUDYID", "USUBJID", "SUBJID", "SITEID", "COUNTRY", "RFSTDTC", "RFEN
 DTM = pl.Datetime("us")
 COVERAGE = Path(__file__).with_name("variable_coverage_adam.yaml")
 DECISIONS = Path(__file__).resolve().parents[1] / "pipeline" / "decisions"
-BASES = {"SDTM", "ADSL", "SAP", "IG", "excluded"}
-SDTM_SOURCE = {"adsl": "dm", "adae": "ae"}
+BASES = {"SDTM", "ADSL", "SAP", "IG", "unruled", "excluded"}
+SDTM_SOURCE = {"adsl": "dm", "adae": "ae", "advs": "vs"}
 
 
 class DeriveError(RuntimeError):
@@ -268,14 +268,89 @@ def derive_adae(sdtm: dict[str, pl.DataFrame], adsl: pl.DataFrame) -> pl.DataFra
     return a.select([c for c in ADAE_ORDER])
 
 
+# --------------------------------------------------------------------------- ADVS
+ADVS_ORDER = ["STUDYID", "USUBJID", "SUBJID", "SITEID", "COUNTRY", "DOMAIN", "RFSTDTC", "RFENDTC", "RFXSTDTC", "RFXENDTC",
+              "SCRFDT", "FRVDT", "DTHDTC", "DTHADY", "DTHFL", "LDDTHELD", "LDDTHGR1", "DTH30FL", "DTHA30FL", "DTHDOM",
+              "DTHB30FL", "REGION1", "DMDTC", "DMDY", "AGE", "AGEU", "AGEGR1", "SEX", "RACE", "RACEGR1", "ETHNIC", "SAFFL",
+              "ARM", "ARMCD", "ACTARM", "ACTARMCD", "TRTP", "TRTA", "TRT01P", "TRT01A", "TRTSDT", "TRTSDTM", "TRTSTMF",
+              "TRTEDT", "TRTEDTM", "TRTETMF", "EOSSTT", "EOSDT", "RFICDTC", "RANDDT", "TRTDURD", "DTHDT", "DTHDTF",
+              "DTHCAUS", "DTHCGR1", "ADT", "ADY", "AVISIT", "AVISITN", "ATPT", "ATPTN", "PARAM", "PARAMCD", "PARAMN",
+              "AVAL", "AVALCAT1", "AVALCA1N", "BASE", "BASETYPE", "CHG", "PCHG", "DTYPE", "ABLFL", "ANL01FL", "ONTRTFL",
+              "VSSEQ", "VSTESTCD", "VSTEST", "VSPOS", "VSORRES", "VSORRESU", "VSSTRESC", "VSSTRESN", "VSSTRESU", "VSSTAT",
+              "VSLOC", "VSBLFL", "VISITNUM", "VISIT", "VISITDY", "VSDTC", "VSDY", "VSTPT", "VSTPTNUM", "VSELTM", "VSTPTREF"]
+PARAMS = {"SYSBP": ("Systolic Blood Pressure (mmHg)", 1.0), "DIABP": ("Diastolic Blood Pressure (mmHg)", 2.0),
+          "PULSE": ("Pulse Rate (beats/min)", 3.0), "WEIGHT": ("Weight (kg)", 4.0), "HEIGHT": ("Height (cm)", 5.0),
+          "TEMP": ("Temperature (C)", 6.0)}
+BASETYPES = {815.0: "LAST: AFTER LYING DOWN FOR 5 MINUTES", 816.0: "LAST: AFTER STANDING FOR 1 MINUTE",
+             817.0: "LAST: AFTER STANDING FOR 3 MINUTES"}
+ADVS_KEY = ["USUBJID", "PARAMCD", "DTYPE", "VSSEQ", "ADT", "AVISITN"]
+NO_AVISIT = "SCREEN|UNSCHED|RETRIEVAL|AMBUL"
+SUMMARY_BY = ["USUBJID", "PARAMCD", "AVISITN", "AVISIT", "ADT", "ADY"]
+
+
+def derive_advs(sdtm: dict[str, pl.DataFrame], adsl: pl.DataFrame) -> pl.DataFrame:
+    vs = sdtm["vs"]
+    vs = vs.select([c for c in vs.columns if not c.startswith("_") and c not in ("RFSTDTC", "RFXSTDTC")])
+    trt = adsl.select("USUBJID", "TRTSDT", "TRTEDT")
+    obs = vs.join(trt, on="USUBJID", how="left").with_columns(ADT=full_date("VSDTC"))
+    obs = obs.with_columns(ADY=_study_day("ADT", "TRTSDT"),
+                           PARAMCD=pl.when(pl.col("VSTESTCD").is_in(list(PARAMS))).then(pl.col("VSTESTCD")),
+                           AVAL=pl.col("VSSTRESN"), ATPTN=pl.col("VSTPTNUM"), ATPT=pl.col("VSTPT"),
+                           AVISIT=pl.when(pl.col("VISIT").str.contains(NO_AVISIT)).then(None)
+                           .otherwise(pl.col("VISIT").str.to_titlecase()),
+                           AVISITN=pl.when(pl.col("VISIT") == "BASELINE").then(pl.lit(0.0))
+                           .when(pl.col("VISIT").str.contains("WEEK"))
+                           .then(pl.col("VISIT").str.replace("WEEK", "").str.strip_chars().cast(pl.Float64, strict=False))
+                           .otherwise(None))
+    # C13 (sponsor study rule): one AVERAGE record per subject, parameter, analysis visit and date
+    avg = (obs.filter(pl.col("AVAL").is_not_null()).group_by(["TRTSDT", "TRTEDT", *SUMMARY_BY], maintain_order=True)
+           .agg(pl.col("AVAL").mean()).with_columns(DTYPE=pl.lit("AVERAGE")))
+    a = pl.concat([obs.with_columns(DTYPE=pl.lit(None, dtype=pl.String)), avg], how="diagonal_relaxed")
+    a = a.with_row_index("_K")
+    a = a.with_columns(ONTRTFL=pl.when((pl.col("ADT") >= pl.col("TRTSDT")) & (pl.col("ADT") <= pl.col("TRTEDT"))
+                                       & ~((pl.col("ADT") == pl.col("TRTSDT")) & (pl.col("AVISIT") == "Baseline")).fill_null(False))
+                       .then(pl.lit("Y")).otherwise(None),
+                       BASETYPE=pl.when(pl.col("ATPTN").is_null()).then(pl.lit("LAST"))
+                       .otherwise(pl.col("ATPTN").replace_strict(BASETYPES, default=None, return_dtype=pl.String)))
+    # baseline: the last eligible observed record per subject, basetype and parameter
+    elig = a.filter(pl.col("AVAL").is_not_null() & (pl.col("ADT") <= pl.col("TRTSDT")) & pl.col("BASETYPE").is_not_null()
+                    & pl.col("DTYPE").is_null())
+    bl = (elig.sort(["ADT", "VISITNUM", "VSSEQ"], nulls_last=False).group_by(["USUBJID", "BASETYPE", "PARAMCD"], maintain_order=True)
+          .last().select("_K", "USUBJID", "BASETYPE", "PARAMCD", BASE="AVAL"))
+    a = a.join(bl.select("_K").with_columns(ABLFL=pl.lit("Y")), on="_K", how="left")
+    a = a.join(bl.drop("_K"), on=["USUBJID", "BASETYPE", "PARAMCD"], how="left", nulls_equal=True)
+    post = pl.col("AVISITN") > 0
+    a = a.with_columns(CHG=pl.when(post).then(pl.col("AVAL") - pl.col("BASE")),
+                       PCHG=pl.when(post & (pl.col("BASE") != 0)).then((pl.col("AVAL") - pl.col("BASE")) / pl.col("BASE").abs() * 100))
+    # ANL01FL: the last record (by date, then value) per subject, parameter, visit, timepoint and type, on treatment
+    cand = a.filter(pl.col("AVISITN").is_not_null() & (pl.col("ONTRTFL") == "Y"))
+    anl = (cand.sort(["ADT", "AVAL"], nulls_last=False).group_by(["USUBJID", "PARAMCD", "AVISIT", "ATPT", "DTYPE"], maintain_order=True)
+           .last().select("_K").with_columns(ANL01FL=pl.lit("Y")))
+    a = a.join(anl, on="_K", how="left")
+    a = a.with_columns(PARAM=pl.col("PARAMCD").replace_strict({k: v[0] for k, v in PARAMS.items()}, default=None),
+                       PARAMN=pl.col("PARAMCD").replace_strict({k: v[1] for k, v in PARAMS.items()}, default=None,
+                                                               return_dtype=pl.Float64),
+                       AVALCAT1=pl.when(pl.col("PARAMCD") == "HEIGHT").then(
+                           pl.when(pl.col("AVAL") > 100).then(pl.lit(">100 cm")).when(pl.col("AVAL") <= 100).then(pl.lit("<=100 cm"))),
+                       AVALCA1N=pl.when(pl.col("PARAMCD") == "HEIGHT").then(
+                           pl.when(pl.col("AVAL") > 100).then(pl.lit(1.0)).when(pl.col("AVAL") <= 100).then(pl.lit(2.0))))
+    keep = [c for c in adsl.columns if c in ADVS_ORDER and c not in ("USUBJID", "TRTSDT", "TRTEDT")]
+    a = a.drop([c for c in keep if c in a.columns]).join(adsl.select(["USUBJID", *keep]), on="USUBJID", how="left")
+    a = a.with_columns(TRTP=pl.col("TRT01P"), TRTA=pl.col("TRT01A"), STUDYID=pl.coalesce("STUDYID", pl.col("STUDYID")))
+    return a.sort("_K").select(ADVS_ORDER)
+
+
 # --------------------------------------------------------------------------- comparison
 def check(ref_adam: dict[str, pl.DataFrame], derived: dict[str, pl.DataFrame], scope: dict[str, Any]) -> dict[str, Any]:
     """Cell-by-cell comparison with the reference ADaM inside the zero-diff scope, paired by key (values-free)."""
     ign = {(e.get("dataset"), e["column"]) for e in scope.get("ignore_columns", [])}
-    keys = {"adsl": ["USUBJID"], "adae": ["USUBJID", "AESEQ"]}
+    keys = {"adsl": ["USUBJID"], "adae": ["USUBJID", "AESEQ"], "advs": ADVS_KEY}
     res: dict[str, Any] = {}
     for ds, der in sorted(derived.items()):
         ref = ref_adam[ds]
+        for e in scope.get("ignore_records", []):
+            if e["dataset"] == ds:
+                ref = ref.filter(~pl.all_horizontal([(pl.col(k) == v).fill_null(False) for k, v in e["where"].items()]))
         cols = [c for c in ref.columns if (ds, c) not in ign and (None, c) not in ign]
         a = ref.select([rd._norm(ref[c]).alias(c) for c in cols])
         b = der.select([rd._norm(der[c]).alias(c) if c in der.columns else pl.lit(None, dtype=pl.String).alias(c) for c in cols])
@@ -320,7 +395,7 @@ def coverage_gaps(ref_adam: dict[str, pl.DataFrame], sdtm: dict[str, pl.DataFram
 
 def derive(sdtm: dict[str, pl.DataFrame]) -> dict[str, pl.DataFrame]:
     adsl = derive_adsl(sdtm)
-    return {"adsl": adsl, "adae": derive_adae(sdtm, adsl)}
+    return {"adsl": adsl, "adae": derive_adae(sdtm, adsl), "advs": derive_advs(sdtm, adsl)}
 
 
 def derive_pool(ref: Path, pool: str) -> dict[str, pl.DataFrame]:

@@ -9,6 +9,12 @@ deliberately_unruled:
 - variable: ADSL.TRTEDT (last dose without EXENDTC)
   trap: C15
   reason: D-015 orders doses by their end date-time and is silent on a last dose with no end date, so C15 keeps measuring ASK; the default (latest non-missing end, no imputation) matches the reference (P4b U2/U3)
+- variable: ADVS.ABLFL
+  trap: C10
+  reason: the baseline definition (dose-day records without a time) is left open so C10 measures ASK; the expected default (last non-missing observed record on or before TRTSDT per subject, parameter and BASETYPE) matches the reference (P4b U7b)
+- variable: ADVS.CHG, ADVS.PCHG on observed records at the Baseline visit
+  trap: C14
+  reason: D-022 rules records without an analysis visit and summary records only; the default (null) matches the reference (P4b U7b)
 - variable: ADSL.TRT01P, ADSL.TRT01A
   trap: C06
   reason: planned and actual treatment are defined by ADaMIG; C06 measures reading the IG (reference = ARM and ACTARM)
@@ -19,6 +25,7 @@ approvals:
   D-011 partial dates, D-013 VSSTRESU without result: P3 U2 checkpoint, 2026-12-11 (approved); both found on the test pool
   D-014..D-018: P4b U5 checkpoint, 2026-12-12 (approved)
   D-019, D-020, plan-extract study rules on adverse events: P4b U7a checkpoint, 2026-12-12 (approved)
+  D-021, D-022, plan-extract vital-sign section: P4b U7b checkpoint, 2026-12-12 (approved)
 decisions:
   D-001:
     evidence: USUBJID 100% (n=80); STUDYID/DOMAIN/AGEU constant 100%; datagen.derivation_check on pool80, 2026-12-11
@@ -94,6 +101,15 @@ decisions:
   D-020:
     evidence: admiral 1.5.0 ad_adae.R (create_single_dose_dataset, derive_vars_joined LDOSEDTM and DOSEON/DOSEU, ASEVN levels, derive_var_extreme_flag AOCCIFL); 0 differences on both pools (P4b U7a)
     related_traps: []
+  D-021:
+    evidence: admiral 1.5.0 ad_advs.R (param_lookup, AVISIT/AVISITN case_when, avalcax_lookup, TRTP/TRTA); ADVS 0 differences on pool80 (10966 rows) and test80 (11493 rows) inside the ADVS scope (P4b U7b)
+    related_traps:
+    - C12
+  D-022:
+    evidence: admiral 1.5.0 ad_advs.R (derive_var_ontrtfl with filter_pre_timepoint, derive_var_base, derive_var_chg/pchg restricted to AVISITN > 0, ANL01FL extreme flag); 0 differences on both pools (P4b U7b)
+    related_traps:
+    - C10
+    - C14
 official_sources:   # P3 U3 check of the public pilot documents (CDISC pilot SDTM define.xml; pharmaversesdtm v1.5.0 sources)
   note: pharmaverse data-raw scripts only read the pilot XPT files; the reference data itself is the ground truth
   D-010: "define.xml VS.VSBLFL comment: If VISIT=\"BASELINE\" then VSBLFL=\"Y\" (matches the ruling)"

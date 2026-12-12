@@ -40,6 +40,13 @@ from tools import card as cardtool
 KEYS = Path(__file__).with_name("record_keys.yaml")
 SCOPE = rd.ZERO_DIFF
 CELL_OK = "ok"
+# Derived ADaM numbers compare at 12 significant digits (owner ruling 2026-12-12, P4b U7b): equal formulas written in
+# another order, e.g. 100*(A-B)/|B| and (A-B)/|B|*100, differ in the last binary digit. SDTM (collected) stays exact.
+ADAM_SIG_DIGITS = 12
+
+
+def sig_digits(ds: str) -> int | None:
+    return ADAM_SIG_DIGITS if ds.startswith("ad") else None
 SCORED = {"ok", "wrong", "record_missing", "column_missing"}
 
 
@@ -54,17 +61,20 @@ def load_dir(d: Path) -> dict[str, pl.DataFrame]:
     return {p.stem.lower(): pl.read_parquet(p) for p in sorted(d.glob("*.parquet"))}
 
 
-def _text(s: pl.Series) -> pl.Series:
-    """Compare as text: numbers through the reference formatter, blank = null (SDTM has no empty string)."""
+def _text(s: pl.Series, sig: int | None = None) -> pl.Series:
+    """Compare as text: numbers through the reference formatter, blank = null (SDTM has no empty string).
+    SIG rounds floating-point values to that many significant digits first."""
+    if sig is not None and s.dtype.is_float():
+        s = s.round_sig_figs(sig)
     if isinstance(s.dtype, pl.Datetime):   # one text form whatever the time unit or zone (the ledgers use microseconds)
         s = s.dt.replace_time_zone(None).cast(pl.Datetime("us"))
     t = rd._norm(s) if s.dtype != pl.Null else s.cast(pl.String)
     return t.to_frame(s.name).select(pl.when(pl.col(s.name) == "").then(None).otherwise(pl.col(s.name)).alias(s.name)).to_series()
 
 
-def normalize(df: pl.DataFrame, index: str) -> pl.DataFrame:
+def normalize(df: pl.DataFrame, index: str, sig: int | None = None) -> pl.DataFrame:
     cols = [c for c in df.columns if not c.startswith("_")]
-    out = pl.DataFrame([_text(df[c]).alias(c) for c in cols]) if cols else pl.DataFrame()
+    out = pl.DataFrame([_text(df[c], sig).alias(c) for c in cols]) if cols else pl.DataFrame()
     out = out.with_row_index(index)
     if "_ROW" in df.columns:
         out = out.with_columns(df["_ROW"].cast(pl.Int64).alias("_R"))
@@ -161,6 +171,8 @@ class DatasetDiff:
     key: list[str]
     pairs: pl.DataFrame = field(default_factory=pl.DataFrame)
     cells: pl.DataFrame = field(default_factory=pl.DataFrame)
+    sig: int | None = None                                   # significant digits for floating-point columns
+    float_cols: set[str] = field(default_factory=set)        # expected columns that hold floating-point numbers
 
     def compare(self, fallback: list[str] | None, tie_order: list[str] | None = None) -> None:
         if self.out is None:
@@ -249,11 +261,13 @@ def compare(out: dict[str, pl.DataFrame], expected: dict[str, pl.DataFrame], sco
     for ds in sorted(set(expected) - ign_ds):
         if ds not in keys:
             raise EvalError(f"{ds}: no record key in eval/record_keys.yaml")
-        exp, cols = apply_scope(ds, normalize(expected[ds], "_E"), scope)
+        sig = sig_digits(ds)
+        exp, cols = apply_scope(ds, normalize(expected[ds], "_E", sig), scope)
         o = None
         if ds in out:
-            o, _ = apply_scope(ds, normalize(out[ds], "_O"), scope)
-        d = DatasetDiff(ds, exp, o, cols, keys[ds]["key"])
+            o, _ = apply_scope(ds, normalize(out[ds], "_O", sig), scope)
+        floats = {c for c, t in expected[ds].schema.items() if t.is_float()}
+        d = DatasetDiff(ds, exp, o, cols, keys[ds]["key"], sig=sig, float_cols=floats)
         d.compare(keys[ds].get("fallback"), keys[ds].get("tie_order"))
         res[ds] = d
     return Comparison(res, sorted(d for d in res if d not in out), sorted(set(out) - set(expected) - ign_ds), task)
@@ -304,6 +318,8 @@ def score_cell(cmp: Comparison, cell: dict[str, Any]) -> str:
         return "out_of_scope"
     exp_value = rows[cell["var"]][0]
     led_value = None if cell["value"] in (None, "") else str(cell["value"])
+    if led_value is not None and d.sig is not None and cell["var"] in d.float_cols:
+        led_value = _text(pl.Series([float(led_value)]), d.sig)[0]
     if exp_value != led_value:
         raise EvalError(f"{d.ds}.{cell['var']}: the ledger and the expected data disagree")
     e = rows["_E"][0]

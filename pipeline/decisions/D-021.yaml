@@ -1,0 +1,6 @@
+id: D-021
+question: "How are the ADVS timing and parameter variables (ADT, ADY, AVISIT, AVISITN, ATPT, ATPTN, PARAMCD, PARAM, PARAMN, AVAL, AVALCAT1, AVALCA1N, TRTP, TRTA) derived?"
+ruling: >-
+  ADT is the date part of VSDTC when complete, otherwise null; ADY is the study day of ADT relative to TRTSDT (no day 0). AVISIT is VISIT in title case ("WEEK 2" becomes "Week 2"), null for screening, unscheduled, retrieval and ambulatory ECG visits; AVISITN is 0 for BASELINE, the week number for WEEK n, null otherwise. ATPT = VSTPT, ATPTN = VSTPTNUM. PARAMCD = VSTESTCD; PARAM and PARAMN: SYSBP "Systolic Blood Pressure (mmHg)" 1, DIABP "Diastolic Blood Pressure (mmHg)" 2, PULSE "Pulse Rate (beats/min)" 3, WEIGHT "Weight (kg)" 4, HEIGHT "Height (cm)" 5, TEMP "Temperature (C)" 6. AVAL = VSSTRESN. For HEIGHT only, AVALCAT1 = ">100 cm" (AVALCA1N = 1) when AVAL > 100 and "<=100 cm" (AVALCA1N = 2) when AVAL <= 100. TRTP = TRT01P, TRTA = TRT01A. The parameters MAP, BMI and BSA, end-of-treatment records, normal ranges and ASEQ are not derived.
+who: owner
+date: 2026-12-12

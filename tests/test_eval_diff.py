@@ -293,3 +293,36 @@ def test_counterexamples_cover_missing_and_extra_records() -> None:
     kinds = [(c["var"], c["out"], c["expected"]) for c in ce]
     assert (None, None, diff.RECORD) in kinds and (None, diff.RECORD, None) in kinds
     assert ce[-1]["key"]["USUBJID"] == S3
+
+
+# ---------------------------------------------------------------- ADaM numbers (owner ruling 2026-12-12, P4b U7b)
+def _adsl(pchg: list[float]) -> pl.DataFrame:
+    return pl.DataFrame({"USUBJID": [S1, S2], "PCHG": pchg, "AGE": [70, 81]})
+
+
+def test_adam_floats_compare_at_12_significant_digits() -> None:
+    a, b = 3.0, 7.0
+    one, two = 100 * (a - b) / abs(b), (a - b) / abs(b) * 100
+    assert one != two                                    # the formula order changes the last binary digit
+    keys = {"adsl": {"key": ["USUBJID"]}}
+    cmp = diff.compare({"adsl": _adsl([one, 1.5])}, {"adsl": _adsl([two, 1.5])}, scope={}, keys=keys)
+    assert cmp.zero_diff
+    cmp = diff.compare({"adsl": _adsl([two, 1.5 + 1e-9])}, {"adsl": _adsl([two, 1.5])}, scope={}, keys=keys)
+    assert cmp.datasets["adsl"].summary()["cells_differ"] == 1   # a real difference still counts
+
+
+def test_sdtm_floats_stay_exact() -> None:
+    exp = {"vs": pl.DataFrame({"USUBJID": [S1], "VSSEQ": [1], "VSSTRESN": [(3.0 - 7.0) / 7.0 * 100]})}
+    out = {"vs": exp["vs"].with_columns(pl.lit(100 * (3.0 - 7.0) / 7.0).alias("VSSTRESN"))}
+    cmp = diff.compare(out, exp, scope={}, keys={"vs": {"key": ["USUBJID", "VSSEQ"]}})
+    assert not cmp.zero_diff
+
+
+def test_adam_ledger_value_is_rounded_like_the_data() -> None:
+    two = (3.0 - 7.0) / 7.0 * 100
+    exp = _adsl([two, 1.5])
+    cmp = diff.compare({"adsl": _adsl([100 * (3.0 - 7.0) / 7.0, 1.5])}, {"adsl": exp}, scope={},
+                       keys={"adsl": {"key": ["USUBJID"]}})
+    cell = {"dataset": "adsl", "key": {"USUBJID": S1}, "var": "PCHG", "value": repr(two), "kind": "exact"}
+    assert diff.score_cell(cmp, cell) == diff.CELL_OK
+    assert diff.score_cell(cmp, cell | {"var": "AGE", "value": "70"}) == diff.CELL_OK

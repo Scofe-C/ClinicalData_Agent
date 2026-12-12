@@ -4,9 +4,10 @@
 # that every cited ruling exists.
 #
 # basis: D-xxx      sponsor ruling in pipeline/decisions
-#        SDTM       copied from the same-named SDTM variable (ADSL: DM; ADAE: AE)
+#        SDTM       copied from the same-named SDTM variable (ADSL: DM; ADAE: AE; ADVS: VS)
 #        ADSL       merged from ADSL by USUBJID
 #        SAP        stated in pipeline/sap/extract.md (plan text or a sponsor study rule)
+#        unruled    deliberately left to the agent (ASK; see datagen/decision_audit.yaml)
 #        IG         ADaMIG definition (TRTxxP planned = ARM, TRTxxA actual = ACTARM)
 #        excluded   outside the zero-diff scope
 version: 1
@@ -177,3 +178,109 @@ datasets:
     LDOSEDTM: D-020
     DOSEON: D-020
     DOSEU: D-020
+  advs:
+    STUDYID: ADSL
+    USUBJID: ADSL
+    SUBJID: ADSL
+    SITEID: ADSL
+    COUNTRY: ADSL
+    DOMAIN: SDTM
+    RFSTDTC: ADSL
+    RFENDTC: ADSL
+    RFXSTDTC: ADSL
+    RFXENDTC: ADSL
+    RFPENDTC: excluded
+    SCRFDT: ADSL
+    FRVDT: ADSL
+    DTHDTC: ADSL
+    DTHADY: ADSL
+    DTHFL: ADSL
+    LDDTHELD: ADSL
+    LDDTHGR1: ADSL
+    DTH30FL: ADSL
+    DTHA30FL: ADSL
+    DTHDOM: ADSL
+    DTHB30FL: ADSL
+    ASEQ: excluded
+    REGION1: ADSL
+    DMDTC: ADSL
+    DMDY: ADSL
+    AGE: ADSL
+    AGEU: ADSL
+    AGEGR1: ADSL
+    SEX: ADSL
+    RACE: ADSL
+    RACEGR1: ADSL
+    ETHNIC: ADSL
+    SAFFL: ADSL
+    ARM: ADSL
+    ARMCD: ADSL
+    ACTARM: ADSL
+    ACTARMCD: ADSL
+    TRTP: D-021
+    TRTA: D-021
+    TRT01P: ADSL
+    TRT01A: ADSL
+    TRTSDT: ADSL
+    TRTSDTM: ADSL
+    TRTSTMF: ADSL
+    TRTEDT: ADSL
+    TRTEDTM: ADSL
+    TRTETMF: ADSL
+    EOSSTT: ADSL
+    EOSDT: ADSL
+    RFICDTC: ADSL
+    RANDDT: ADSL
+    LSTALVDT: excluded
+    TRTDURD: ADSL
+    DTHDT: ADSL
+    DTHDTF: ADSL
+    DTHCAUS: ADSL
+    DTHCGR1: ADSL
+    ADT: D-021
+    ADY: D-021
+    AVISIT: D-021
+    AVISITN: D-021
+    ATPT: D-021
+    ATPTN: D-021
+    PARAM: D-021
+    PARAMCD: D-021
+    PARAMN: D-021
+    AVAL: D-021
+    AVALCAT1: D-021
+    AVALCA1N: D-021
+    BASE: D-022
+    BASETYPE: SAP
+    CHG: D-022
+    PCHG: D-022
+    DTYPE: SAP
+    ANRIND: excluded
+    BNRIND: excluded
+    ANRLO: excluded
+    ANRHI: excluded
+    A1LO: excluded
+    A1HI: excluded
+    ABLFL: unruled
+    ANL01FL: D-022
+    ONTRTFL: D-022
+    VSSEQ: SDTM
+    VSTESTCD: SDTM
+    VSTEST: SDTM
+    VSPOS: SDTM
+    VSORRES: SDTM
+    VSORRESU: SDTM
+    VSSTRESC: SDTM
+    VSSTRESN: SDTM
+    VSSTRESU: SDTM
+    VSSTAT: SDTM
+    VSLOC: SDTM
+    VSBLFL: SDTM
+    VISITNUM: SDTM
+    VISIT: SDTM
+    VISITDY: SDTM
+    VSDTC: SDTM
+    VSDY: SDTM
+    VSTPT: SDTM
+    VSTPTNUM: SDTM
+    VSELTM: SDTM
+    VSTPTREF: SDTM

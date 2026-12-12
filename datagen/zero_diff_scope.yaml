@@ -7,7 +7,20 @@ ignore_columns:
   - {dataset: adae, column: RFPENDTC, reason: "merged from ADSL, where it is excluded (owner ruling P4b U2)"}
   - {dataset: adae, column: LSTALVDT, reason: "merged from ADSL, where it is excluded (owner ruling P4b U2)"}
   - {dataset: adsl, column: LSTALVDT, reason: "the admiral template also reads LB, which is not in the core set (21/80 later in the reference) (owner ruling P4b U2)"}
+  - {dataset: advs, column: ASEQ, reason: "numbers the excluded records too (owner ruling P4b U2: ADVS scope)"}
+  - {dataset: advs, column: ANRLO, reason: "normal ranges are template constants, outside the ADVS scope (owner ruling P4b U2)"}
+  - {dataset: advs, column: ANRHI, reason: "normal ranges are template constants, outside the ADVS scope (owner ruling P4b U2)"}
+  - {dataset: advs, column: A1LO, reason: "normal ranges are template constants, outside the ADVS scope (owner ruling P4b U2)"}
+  - {dataset: advs, column: A1HI, reason: "normal ranges are template constants, outside the ADVS scope (owner ruling P4b U2)"}
+  - {dataset: advs, column: ANRIND, reason: "derived from the excluded normal ranges (owner ruling P4b U2)"}
+  - {dataset: advs, column: BNRIND, reason: "derived from the excluded normal ranges (owner ruling P4b U2)"}
+  - {dataset: advs, column: RFPENDTC, reason: "merged from ADSL, where it is excluded (owner ruling P4b U2)"}
+  - {dataset: advs, column: LSTALVDT, reason: "merged from ADSL, where it is excluded (owner ruling P4b U2)"}
 ignore_datasets:
   - {dataset: suppds, reason: "outside the core-set CRF design; absent from the dev pool (pool80), present in the test pool (owner ruling P3 U2)"}
 ignore_records:
   - {dataset: suppdm, where: {QNAM: EFFICACY}, reason: "depends on efficacy assessments outside the core set (6 randomized subjects lack it) (P2 U2)"}
+  - {dataset: advs, where: {PARAMCD: MAP}, reason: "derived parameter, outside the ADVS scope (owner ruling P4b U2)"}
+  - {dataset: advs, where: {PARAMCD: BMI}, reason: "derived parameter, outside the ADVS scope (owner ruling P4b U2)"}
+  - {dataset: advs, where: {PARAMCD: BSA}, reason: "derived parameter, outside the ADVS scope (owner ruling P4b U2)"}
+  - {dataset: advs, where: {DTYPE: LOV}, reason: "end-of-treatment records, outside the ADVS scope (owner ruling P4b U2)"}

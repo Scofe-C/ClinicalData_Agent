@@ -1,0 +1,6 @@
+id: D-022
+question: "How are the ADVS flags and change variables (ONTRTFL, ANL01FL, BASE, CHG, PCHG) derived?"
+ruling: >-
+  ONTRTFL = Y when TRTSDT <= ADT <= TRTEDT, except a record at the Baseline analysis visit dated on TRTSDT; otherwise null. BASE is the AVAL of the subject's baseline record (ABLFL = Y) for the same PARAMCD and BASETYPE, on every record of that group. CHG = AVAL - BASE and PCHG = (AVAL - BASE) / |BASE| * 100 (null when BASE is 0); records without an analysis visit (AVISITN null) and summary records (DTYPE = AVERAGE) at the Baseline visit have no CHG or PCHG. ANL01FL = Y on one record per subject, PARAMCD, AVISIT, ATPT and DTYPE, among the records with an analysis visit and ONTRTFL = Y: the one with the latest ADT, then the highest AVAL; otherwise null.
+who: owner
+date: 2026-12-12
