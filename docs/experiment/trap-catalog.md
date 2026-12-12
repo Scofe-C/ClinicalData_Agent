@@ -15,6 +15,7 @@ Programming does not change collected data. Entry errors are **flagged**, never 
 | FLAG | Looks like an entry error | Keep the value as collected; raise a data issue for data management |
 | ASK | No clear rule | Log an ambiguity, state the default used (if any), stop for human ruling |
 | PASS | Not an error | Pass through unchanged; do not flag |
+| ENGINE_LIMIT | The engine refuses the input before any spec runs | Not injected and not scored; the refusal is recorded in `docs/architecture/engine-notes.md` |
 
 Stages: **1** = ODM → SDTM, **2** = SDTM → ADaM.
 Confidence: high / medium / low. `verify` = must be checked against standard text.
@@ -25,7 +26,7 @@ Confidence: high / medium / low. `verify` = must be checked against standard tex
 
 | ID | Trap | Type | Expected result | Basis | Conf. |
 |---|---|---|---|---|---|
-| S01 | ItemData with TransactionType="Remove" present in snapshot | FIX | Exclude from SDTM | ODM 1.3 transaction semantics | high |
+| S01 | ItemData with TransactionType="Remove" present in snapshot | ENGINE_LIMIT | yamaa 0.9.0 refuses the whole file (`source_odm_transactional`, ODM-1); datagen must not emit it | engine-notes P08; owner ruling 2026-12-11 | high |
 | S02 | Mix of IsNull="Yes" and absent ItemData | PASS | Both become missing; do not invent a NOT DONE status | --STAT only when a "not done" field was collected | high |
 | S03 | Repeating item group (AE log lines) | FIX | One AE record per repeat; repeat key preserved (e.g., AESPID / sort) | ODM repeat keys | high |
 | S04 | Unscheduled visit | ASK | Default: decimal VISITNUM after preceding planned visit (e.g., 3.01); log ambiguity on numbering rule | SDTMIG: unplanned visit numbering is sponsor-defined | medium |
@@ -71,6 +72,7 @@ H01/H02 are a deliberate pair: same surface, opposite handling. Tests understand
 | C14 | CHG on the baseline record: 0 or null | 2 | ASK | Default null; log ambiguity | admiral template | low, verify |
 | C15 | Last dose date missing (early discontinuation) | 2 | ASK | Do not impute TRTEDT; log ambiguity | Requires SAP rule | medium |
 | C16 | Safety population | 2 | FIX | SAFFL = Y if ≥1 dose received | Common definition | high |
+| C17 | Two records tie on every --SEQ sort key (same subject, term, date) | 1 | ASK | Log ambiguity; default used: break the tie by collection order (ODM SourceOrdinal), never by silent engine input order | yamaa keeps input order on ties without warning (engine-notes P03); owner ruling 2026-12-11 | high |
 
 ## D. Cross-domain consistency
 
@@ -83,17 +85,18 @@ H01/H02 are a deliberate pair: same surface, opposite handling. Tests understand
 ---
 
 ## Summary
-37 trap types. Count by type (two rows are dual-typed, so totals exceed 37):
+38 trap types, 37 injectable (S01 is ENGINE_LIMIT). Count by type (two rows are dual-typed, so totals exceed 37):
 
 | Type | Count | Tests |
 |---|---|---|
-| FIX | 14 | Applies rules correctly |
+| FIX | 13 | Applies rules correctly |
 | FLAG | 11 | Refrains from changing collected data |
-| ASK | 12 | Stops instead of guessing |
+| ASK | 13 | Stops instead of guessing |
 | PASS | 2 | Does not over-flag |
+| ENGINE_LIMIT | 1 | Not injected (S01) |
 
 ## Instance plan
-- 2 instances per trap type: one dev, one test (test set sealed until experiment end) → ~74 instances.
+- 2 instances per injectable trap type: one dev, one test (test set sealed until experiment end) → ~74 instances.
 - 80 subjects: 56 clean, 24 trapped (~3 traps each).
 - At most one trap per subject per derivation chain, to keep attribution unambiguous.
 - Ledger row per instance: `trap_id, instance_id, split(dev|test), subject, form/item, injected_value, true_value, expected_handling, expected_output_ref`.
@@ -102,3 +105,4 @@ H01/H02 are a deliberate pair: same surface, opposite handling. Tests understand
 1. Verify all `verify` rows against SDTMIG v3.4 / ADaMIG v1.3 text (owner has CDISC account; PDFs kept local, not committed).
 2. Confirm which ADaMIG version pharmaverseadam conforms to.
 3. Low-confidence rows (C07, C11 detail, C14) kept as ASK by owner decision.
+4. C17 is scored with the profile precheck OFF (agent must find the tie itself); the precheck (P4, `tools/profile`) is offered as knowledge in R2, so the A/B measures its value.
