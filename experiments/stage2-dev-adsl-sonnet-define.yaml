@@ -1,0 +1,14 @@
+# Agent-written define: first live run (task-stage2.v5, define-vs-data check in round, define agreement judge-side).
+name: stage2-dev-adsl-sonnet-define
+stage: 2
+variant: dev
+arm: A
+datasets: [adsl]
+model: sonnet
+agent_prompt: agent/prompts/adam-deriver.v1.md
+lookup_prompt: agent/prompts/knowledge-lookup.v1.md
+max_rounds: 3
+budget_usd: 3.0
+task_template: agent/prompts/task-stage2.v5.md
+resume_session: true
+define: true
