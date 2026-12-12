@@ -11,7 +11,7 @@ The collected view is what the ODM carries:
 - the structural keys an agent also has: subject (SITEID, SUBJID), the visit event (VISITNUM), the VS test
   code, and the CRF line order (`_LINE`) of the AE and DS logs.
 
-Design tables are read from `$REFERENCE_DIR/inputs/design/`, the files agents get. Codelists come from the
+Design tables are read from `$REFERENCE_DIR/inputs/clean/design/`, the files agents get. Codelists come from the
 frozen study build. Every derived value is computed, never copied from the reference.
 
     uv run --env-file .env python -m datagen.reference_derive [--pool pool80|test80]
@@ -70,6 +70,79 @@ def collected_view(pool: dict[str, pl.DataFrame], design: dict[str, Any]) -> dic
         cols = ["_ROW"] + [c for c in ("_LINE",) if c in df.columns] + keys + \
                sorted(c for c in designed.get(ds, set()) if c in df.columns and c not in keys)
         out[ds] = df.select(cols)
+    return out
+
+
+def odm_view(xml: Path, plan: bo.Plan, pool: dict[str, pl.DataFrame], tables: dict[str, pl.DataFrame],
+             design: dict[str, Any]) -> dict[str, pl.DataFrame]:
+    """The collected view as the ODM really carries it (P3 U4a): every cell is the value yamaa reads back.
+
+    - Rows: one per reference row, aligned by the generator's provenance (judge-side), so derived output can be
+      compared cell by cell.
+    - Visit: from the study event. A scheduled event maps through the visit schedule; an unscheduled event
+      uses its EDC visit number item.
+    - Line order: the item-group repeat key.
+    - VS test code: from the item OID.
+    A cell the ODM does not carry, or carries as IsNull, is missing, exactly as the agent sees it.
+    `pool` must carry the CRF-only fields (build_odm.crf_sources)."""
+    import yamaa
+
+    back = {(r["SubjectKey"], r["StudyEventOID"], r["StudyEventRepeatKey"], r["FormOID"], r["ItemGroupOID"],
+             r["ItemGroupRepeatKey"], r["ItemOID"]): (r["Value"] if r["ValuePresent"] else None)
+            for r in yamaa.read_odm(str(xml)).to_pylist()}
+    sched = dict(zip(tables["visit_schedule"]["STUDYEVENTOID"].to_list(), tables["visit_schedule"]["VISITNUM"].to_list()))
+    unsched = design["events"]["unscheduled"]["oid"]
+    unsvis = next((i["oid"] for f in design["forms"] for i in f.get("items", []) if i.get("only_event") == "unscheduled"), None)
+    vis_form = next((f for f in design["forms"] if any(i.get("only_event") for i in f.get("items", []))), None)
+    subject_of = {}
+    cells: dict[tuple[str, int], dict[str, Any]] = {}
+    for inst in plan.instances:
+        if inst.event == unsched and vis_form is not None:
+            raw = back.get((inst.subject, inst.event, inst.event_repeat, vis_form["oid"], vis_form["group"]["oid"], None, unsvis))
+            visitnum = float(raw) if raw is not None else None
+        else:
+            visitnum = sched.get(inst.event)
+        for oid, _val, ds, row, var in inst.items:
+            real = oid.removeprefix(bo.ALIAS)
+            c = cells.setdefault((ds, row), {"_LINE": int(inst.group_repeat) if inst.group_repeat else None})
+            c[var] = back.get((inst.subject, inst.event, inst.event_repeat, inst.form, inst.group, inst.group_repeat, real))
+            c["VISITNUM"] = visitnum
+            if real.startswith("IT.VS.") and real.count(".") == 3:
+                c["VSTESTCD"] = real.split(".")[2]
+            subject_of[(ds, row)] = inst.subject
+    designed: dict[str, set[str]] = {}
+    for f in design["forms"]:
+        specs = f.get("items", []) + f.get("group_items", []) + f.get("test_items", [])
+        designed.setdefault(f["domain"], set()).update(v for i in specs for v in (i["var"], i.get("decode_var")) if v)
+    key_of = {"-".join(str(r[k]) for k in design["subject_key"]): r["USUBJID"] for r in pool["dm"].to_dicts()}
+    out = {}
+    for ds, keys in STRUCTURAL.items():
+        if ds not in pool:
+            continue
+        ref = pool[ds]
+        cols = sorted(c for c in designed.get(ds, set()) if c in ref.columns and c not in keys)
+        rows = []
+        for i in range(ref.height):
+            c = cells.get((ds, i))
+            if c is None:
+                raise DeriveError(f"{ds}: a reference row has nothing in the ODM")
+            r = {"_ROW": i, "USUBJID": key_of[subject_of[(ds, i)]], **{k: c.get(k) for k in cols}}
+            if ds == "dm":
+                r["SUBJID"] = subject_of[(ds, i)].split("-", 1)[1]
+            if "VISITNUM" in keys:
+                r["VISITNUM"] = c.get("VISITNUM")
+            if ds == "vs":
+                r["VSTESTCD"] = c.get("VSTESTCD")
+            if ds in ("ae", "ds"):
+                r["_LINE"] = c.get("_LINE")
+            rows.append(r)
+        schema = {"_ROW": pl.UInt32, "USUBJID": pl.String, "SUBJID": pl.String, "VISITNUM": pl.Float64,
+                  "VSTESTCD": pl.String, "_LINE": pl.Int64}
+        df = pl.DataFrame(rows, schema={k: schema.get(k, pl.String) for k in rows[0]} if rows else None, orient="row") if rows else None
+        if df is None:
+            continue
+        df = df.with_columns([pl.col(c).cast(ref.schema[c], strict=False) for c in cols if ref.schema[c] != pl.String])
+        out[ds] = df
     return out
 
 
@@ -137,6 +210,7 @@ def derive(view: dict[str, pl.DataFrame], tables: dict[str, pl.DataFrame], codel
         pl.when(pl.col("ARMCD").is_not_null()).then(pl.col("_MAXDOSE").replace_strict(DOSE_ARM, default=None))
         .otherwise(None).alias("ACTARMCD"))
     d = d.with_columns(pl.col("ACTARMCD").replace_strict(arm, default=None).alias("ACTARM"), race(boxes).alias("RACE"),
+                       pl.col("ARMCD").replace_strict(arm, default=None).alias("ARM"),   # D-005: decode in CL.ARM
                        study_day("DMDTC", "RFSTDTC").alias("DMDY"))
     out["dm"] = d
     ref = d.select("USUBJID", "_USUBJID", "RFSTDTC", "RFXSTDTC")
@@ -280,13 +354,24 @@ def check(pool: dict[str, pl.DataFrame], derived: dict[str, pl.DataFrame], scope
 def run(ref: Path, pool: str) -> dict[str, Any]:
     design = yaml.safe_load(bo.DESIGN.read_text(encoding="utf-8"))
     frames = bo.load_pool(ref / pool / "sdtm")
-    design_dir = ref / "inputs" / "design"
+    design_dir = bo.variant_dir(ref) / "design"
     meta = ref / "odm" / "metadata-study.json"
     if not design_dir.is_dir() or not meta.is_file():
-        raise DeriveError("inputs/design or odm/metadata-study.json missing (run datagen.build_odm and build_inputs)")
+        raise DeriveError("inputs/clean/design or odm/metadata-study.json missing (run datagen.build_odm and build_inputs)")
     tables = {p.stem: pl.read_parquet(p) for p in sorted(design_dir.glob("*.parquet"))}
     codelists = json.loads(meta.read_text(encoding="utf-8"))["codelists"]
-    derived = derive(collected_view(bo.crf_sources(frames, design), design), tables, codelists, design, empty_columns())
+    import tempfile
+
+    st = bo.study(ref, design)
+    if pool not in st.plans:
+        raise DeriveError(f"{pool} is not part of the study build")
+    with tempfile.TemporaryDirectory() as tmp:
+        xml = Path(tmp) / "snapshot.xml"
+        xml.write_bytes(bo.render(st.plans[pool], design, st.metadata))
+        if pool == "pool80" and xml.read_bytes() != (bo.variant_dir(ref) / "odm" / "snapshot.xml").read_bytes():
+            raise DeriveError("inputs/clean/odm/snapshot.xml is stale (run datagen.build_odm)")
+        view = odm_view(xml, st.plans[pool], st.pools[pool], tables, design)
+    derived = derive(view, tables, codelists, design, empty_columns())
     scope = yaml.safe_load(ZERO_DIFF.read_text(encoding="utf-8"))
     return {"pool": pool, **check(frames, derived, scope)}
 

@@ -1,12 +1,12 @@
 """Build the stage-1 input bundle next to the clean ODM (judge-side generator).
 
-Reads   $REFERENCE_DIR/pool80/sdtm/*.parquet, $REFERENCE_DIR/inputs/odm/snapshot.xml (must be current),
+Reads   $REFERENCE_DIR/pool80/sdtm/*.parquet, $REFERENCE_DIR/inputs/clean/odm/snapshot.xml (must be current),
         datagen/odm_design.yaml
-Writes  $REFERENCE_DIR/inputs/crf/blank.md            arm A: rendered from the ODM metadata only
-        $REFERENCE_DIR/inputs/crf/annotated.md        arm B: blank + SDTM annotations (aCRF)
-        $REFERENCE_DIR/inputs/design/*.parquet        protocol design tables (no subject data)
-        $REFERENCE_DIR/inputs/design/README.md        the same tables, for reading
-        $REFERENCE_DIR/inputs/MANIFEST.json           hashes, generator hashes, arm visibility (runner only)
+Writes  $REFERENCE_DIR/inputs/clean/crf/blank.md            arm A: rendered from the ODM metadata only
+        $REFERENCE_DIR/inputs/clean/crf/annotated.md        arm B: blank + SDTM annotations (aCRF)
+        $REFERENCE_DIR/inputs/clean/design/*.parquet        protocol design tables (no subject data)
+        $REFERENCE_DIR/inputs/clean/design/README.md        the same tables, for reading
+        $REFERENCE_DIR/inputs/clean/MANIFEST.json     hashes, generator hashes, arm visibility (runner only)
 Prints  a values-free summary: files, row counts, and how well each table reproduces the pool.
 
     uv run --env-file .env python -m datagen.build_inputs
@@ -103,7 +103,9 @@ def study_constants(sdtm: dict[str, pl.DataFrame]) -> pl.DataFrame:
     return pl.DataFrame(rows, schema={"DOMAIN": pl.String, "VARIABLE": pl.String, "VALUE": pl.String})
 
 
-def design_tables(sdtm: dict[str, pl.DataFrame], plan: bo.Plan) -> dict[str, pl.DataFrame]:
+def design_tables(sdtm: dict[str, pl.DataFrame], plan: bo.Plan,
+                  supp_extra: list[dict[str, Any]] | None = None) -> dict[str, pl.DataFrame]:
+    """`supp_extra`: qualifier rows the design declares although no pool has them (study build v3)."""
     out = {"visit_schedule": visit_schedule(sdtm, plan), "study_constants": study_constants(sdtm)}
     for name, (sources, key, cols) in LOOKUPS.items():
         frames = [sdtm[s].select(key + cols) for s in sources if s in sdtm]
@@ -112,6 +114,9 @@ def design_tables(sdtm: dict[str, pl.DataFrame], plan: bo.Plan) -> dict[str, pl.
         df = pl.concat(frames, how="vertical_relaxed")
         if name == "supp_qualifiers":
             df = df.filter(pl.col("QNAM").is_in(RULED_QNAMS))
+            if supp_extra:
+                df = pl.concat([df, pl.DataFrame(supp_extra, schema={c: pl.String for c in key + cols})],
+                               how="vertical_relaxed")
         out[name] = lookup(df, key, cols, name)
     return dict(sorted(out.items()))
 
@@ -211,11 +216,11 @@ def build(ref: Path, design_path: Path = bo.DESIGN) -> dict[str, Any]:
         if covs[name]["problems"]:
             raise InputsError(f"variable coverage ({name}): " + "; ".join(covs[name]["problems"]))
     cov = covs["pool80"]
-    inputs = ref / "inputs"
+    inputs = bo.variant_dir(ref)
     odm_path = inputs / "odm" / "snapshot.xml"
     xml = bo.render(plan, design, st.metadata)
     if not odm_path.is_file() or odm_path.read_bytes() != xml:
-        raise InputsError("inputs/odm/snapshot.xml is missing or stale (run datagen.build_odm)")
+        raise InputsError("inputs/clean/odm/snapshot.xml is missing or stale (run datagen.build_odm)")
 
     ann, notes, study_notes = render_crf.annotations(design)
     files: dict[str, tuple[bytes, list[str]]] = {
@@ -225,7 +230,7 @@ def build(ref: Path, design_path: Path = bo.DESIGN) -> dict[str, Any]:
     }
     union = {ds: pl.concat([raw[p][ds] for p in raw if ds in raw[p]], how="diagonal_relaxed")
              for ds in sorted({d for frames in raw.values() for d in frames})}
-    tables = design_tables(union, plan)   # protocol-level: one study build for every pool
+    tables = design_tables(union, plan, design.get("supp_extra"))   # protocol-level: one study build for every pool
     (inputs / "design").mkdir(parents=True, exist_ok=True)
     for name, df in tables.items():
         p = inputs / "design" / f"{name}.parquet"

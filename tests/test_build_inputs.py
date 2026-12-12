@@ -63,19 +63,20 @@ def bundle(tmp_path: Path) -> tuple[Path, dict]:
 
 
 def _manifest(ref: Path) -> dict:
-    return json.loads((ref / "inputs" / "MANIFEST.json").read_text(encoding="utf-8"))
+    return json.loads((ref / "inputs" / "clean" / "MANIFEST.json").read_text(encoding="utf-8"))
 
 
 def test_tables_reproduce_the_pool(bundle) -> None:
     ref, s = bundle
     assert s["reproduction"] and all(v["differ"] == 0 for v in s["reproduction"].values()), s["reproduction"]
     assert s["reproduction"]["sv.VISITDY"]["checked"] == 4  # incl. the unscheduled visit (VISITDY null)
-    d = ref / "inputs" / "design"
+    d = ref / "inputs" / "clean" / "design"
     sched = pl.read_parquet(d / "visit_schedule.parquet")
     assert sched.to_dicts() == [
         {"STUDYEVENTOID": "SE.V1", "VISITNUM": 1.0, "VISIT": "SCREENING 1", "VISITDY": -7.0},
         {"STUDYEVENTOID": "SE.V3", "VISITNUM": 3.0, "VISIT": "BASELINE", "VISITDY": 1.0}]
-    assert pl.read_parquet(d / "supp_qualifiers.parquet")["QNAM"].to_list() == ["AETRTEM", "COMPLT8"]  # no EFFICACY
+    qnams = pl.read_parquet(d / "supp_qualifiers.parquet")["QNAM"].to_list()
+    assert qnams == ["AETRTEM", "COMPLT8", "RACE1", "RACE2", "RACE3", "RACE4", "RACE5"]  # design rows (v3); no EFFICACY
     assert pl.read_parquet(d / "vs_timepoints.parquet").height == 2  # null timepoint not a row
     consts = pl.read_parquet(d / "study_constants.parquet")
     assert dict(zip(consts["VARIABLE"], consts["VALUE"])) == {
@@ -85,15 +86,15 @@ def test_tables_reproduce_the_pool(bundle) -> None:
 def test_no_subject_data_in_design_tables(bundle) -> None:
     ref, s = bundle
     for name in s["tables"]:
-        cols = set(pl.read_parquet(ref / "inputs" / "design" / f"{name}.parquet").columns)
+        cols = set(pl.read_parquet(ref / "inputs" / "clean" / "design" / f"{name}.parquet").columns)
         assert not cols & {"USUBJID", "SUBJID", "SITEID", "IDVARVAL", "QVAL"}, name
 
 
 def test_study_events_match_the_odm(bundle) -> None:
     ref, _ = bundle
-    xml = (ref / "inputs" / "odm" / "snapshot.xml").read_bytes()
+    xml = (ref / "inputs" / "clean" / "odm" / "snapshot.xml").read_bytes()
     oids = set(re.findall(rb'StudyEventDef OID="(SE\.V[^"]+)"', xml))
-    sched = pl.read_parquet(ref / "inputs" / "design" / "visit_schedule.parquet")
+    sched = pl.read_parquet(ref / "inputs" / "clean" / "design" / "visit_schedule.parquet")
     assert {o.decode() for o in oids} == set(sched["STUDYEVENTOID"])
 
 
@@ -104,7 +105,7 @@ def test_manifest_hashes_and_arms(bundle) -> None:
     assert files["crf/blank.md"]["arms"] == ["A"] and files["crf/annotated.md"]["arms"] == ["B"]
     assert files["odm/snapshot.xml"]["arms"] == ["A", "B"] and "MANIFEST.json" not in files
     for rel, f in files.items():
-        assert hashlib.sha256((ref / "inputs" / rel).read_bytes()).hexdigest() == f["sha256"], rel
+        assert hashlib.sha256((ref / "inputs" / "clean" / rel).read_bytes()).hexdigest() == f["sha256"], rel
     assert set(m["generator"]["sources"]) == set(bi.GENERATOR_SOURCES)
 
 
@@ -116,8 +117,8 @@ def test_deterministic(bundle) -> None:
 
 def test_blank_has_no_annotations_and_annotated_covers_every_item(bundle) -> None:
     ref, s = bundle
-    blank = (ref / "inputs" / "crf" / "blank.md").read_text(encoding="utf-8")
-    acrf = (ref / "inputs" / "crf" / "annotated.md").read_text(encoding="utf-8")
+    blank = (ref / "inputs" / "clean" / "crf" / "blank.md").read_text(encoding="utf-8")
+    acrf = (ref / "inputs" / "clean" / "crf" / "annotated.md").read_text(encoding="utf-8")
     assert not re.search(r"\bD-\d{3}\b", blank) and "annotation" not in blank.lower()
     assert "VS.VSORRES where VSTESTCD = SYSBP" in acrf
     n_items = len(re.findall(r"^\| IT\.", blank, re.M))
@@ -136,9 +137,9 @@ def test_agent_visible_metadata_is_neutral(bundle) -> None:
     texts += design.get("acrf_study_notes", []) + sum((f.get("acrf_notes", []) for f in design["forms"]), [])
     assert not [t for t in texts if FORBIDDEN.search(str(t))]
     for rel in ("crf/blank.md", "crf/annotated.md", "design/README.md"):
-        hits = FORBIDDEN.findall((ref / "inputs" / rel).read_text(encoding="utf-8"))
+        hits = FORBIDDEN.findall((ref / "inputs" / "clean" / rel).read_text(encoding="utf-8"))
         assert not hits, (rel, hits)
-    assert (ref / "inputs" / "odm" / "snapshot.xml").is_file()  # the file name says nothing either
+    assert (ref / "inputs" / "clean" / "odm" / "snapshot.xml").is_file()  # the file name says nothing either
     for p in sorted((REPO / "pipeline" / "decisions").iterdir()):  # copied into runs as-is
         hits = FORBIDDEN.findall(p.read_text(encoding="utf-8"))
         assert not hits, (p.name, hits)
@@ -159,7 +160,7 @@ def test_decisions_carry_only_agent_fields_and_audit_covers_them() -> None:
 
 def test_stale_odm_is_refused(bundle) -> None:
     ref, _ = bundle
-    p = ref / "inputs" / "odm" / "snapshot.xml"
+    p = ref / "inputs" / "clean" / "odm" / "snapshot.xml"
     p.write_bytes(p.read_bytes().replace(b"Study build v1", b"Study build v2"))
     with pytest.raises(bi.InputsError, match="stale"):
         bi.build(ref)
@@ -194,7 +195,7 @@ def test_yamaa_reads_design_tables_with_types(bundle, tmp_path: Path, monkeypatc
     ref, _ = bundle
     work = tmp_path / "spec"
     work.mkdir()
-    (work / "visit_schedule.parquet").write_bytes((ref / "inputs" / "design" / "visit_schedule.parquet").read_bytes())
+    (work / "visit_schedule.parquet").write_bytes((ref / "inputs" / "clean" / "design" / "visit_schedule.parquet").read_bytes())
     pl.DataFrame({"USUBJID": ["A", "A", "A"], "VISITNUM": [1.0, 3.0, 3.1]}).write_parquet(work / "sv.parquet")
     (work / "spec.yaml").write_text("""yamaa: "1.0"
 type: spec

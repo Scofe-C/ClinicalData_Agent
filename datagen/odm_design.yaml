@@ -42,6 +42,19 @@ crf_sources:
       CRF_RACE_NHPI: NATIVE HAWAIIAN OR OTHER PACIFIC ISLANDER
       CRF_RACE_WHITE: WHITE
 
+# Study design v3 (P3 U4a): CRF options and SUPP qualifiers that belong to the study build although no
+# subject in the pools used them. Present in every variant (clean included), so an injected value that is a
+# valid CRF option never shows up as "not in the codelist", and the codelist never reveals a trap.
+codelist_extra:
+  CL.AEOUT: [FATAL, RECOVERED/RESOLVED WITH SEQUELAE, RECOVERING/RESOLVING, UNKNOWN]
+  CL.DSDECOD: [DEATH, OTHER]
+supp_extra:   # SDTMIG DM: with more than one race, each race goes to SUPPDM (QNAM RACEn)
+  - {RDOMAIN: DM, QNAM: RACE1, IDVAR: null, QLABEL: Race 1, QORIG: CRF, QEVAL: null}
+  - {RDOMAIN: DM, QNAM: RACE2, IDVAR: null, QLABEL: Race 2, QORIG: CRF, QEVAL: null}
+  - {RDOMAIN: DM, QNAM: RACE3, IDVAR: null, QLABEL: Race 3, QORIG: CRF, QEVAL: null}
+  - {RDOMAIN: DM, QNAM: RACE4, IDVAR: null, QLABEL: Race 4, QORIG: CRF, QEVAL: null}
+  - {RDOMAIN: DM, QNAM: RACE5, IDVAR: null, QLABEL: Race 5, QORIG: CRF, QEVAL: null}
+
 events:
   common: {oid: SE.COMMON, name: COMMON}            # DM, randomization, AE log
   unscheduled: {oid: SE.UNSCHED, name: UNSCHEDULED, visit_prefix: "UNSCHEDULED"}

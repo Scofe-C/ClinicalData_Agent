@@ -69,7 +69,7 @@ def built(tmp_path: Path) -> tuple[Path, dict]:
 
 
 def _xml(ref: Path) -> etree._ElementTree:
-    return etree.parse(str(ref / "inputs" / "odm" / "snapshot.xml"))
+    return etree.parse(str(ref / "inputs" / "clean" / "odm" / "snapshot.xml"))
 
 
 def test_lossless_and_complete(built) -> None:
@@ -94,7 +94,7 @@ def test_snapshot_only_no_remove(built) -> None:
 
 def test_ae_log_in_entry_order(built) -> None:
     ref, _ = built
-    t = yamaa.read_odm(str(ref / "inputs/odm/snapshot.xml")).to_pylist()
+    t = yamaa.read_odm(str(ref / "inputs/clean/odm/snapshot.xml")).to_pylist()
     ae = {(r["ItemGroupRepeatKey"], r["ItemOID"]): r["Value"] for r in t if r["ItemGroupOID"] == "IG.AE"}
     assert ae[("1", "IT.AE.AETERM")] == "HEADACHE" and ae[("2", "IT.AE.AETERM")] == "NAUSEA"  # AESEQ order
     assert ae[("2", "IT.AE.AESTDTC")] == "2014-01"  # partial date kept
@@ -115,7 +115,7 @@ def test_events_unscheduled_and_screen_failure(built) -> None:
 
 def test_vs_is_horizontal_with_group_items(built) -> None:
     ref, _ = built
-    t = [r for r in yamaa.read_odm(str(ref / "inputs/odm/snapshot.xml")).to_pylist() if r["FormOID"] == "F.VS"]
+    t = [r for r in yamaa.read_odm(str(ref / "inputs/clean/odm/snapshot.xml")).to_pylist() if r["FormOID"] == "F.VS"]
     tpt = {(r["ItemGroupRepeatKey"], r["ItemOID"]): r["Value"] for r in t if r["ItemGroupOID"] == "IG.VS_TPT"}
     assert tpt[("1", "IT.VS.SYSBP.ORRES")] == "120" and tpt[("1", "IT.VS.DIABP.ORRES")] == "80"
     assert tpt[("1", "IT.VS.VSPOS")] == "SUPINE" and tpt[("2", "IT.VS.VSPOS")] == "STANDING"
@@ -141,7 +141,7 @@ def test_provenance_is_judge_side(built) -> None:
     ref, _ = built
     prov = json.loads((ref / "odm" / "provenance-clean.json").read_text(encoding="utf-8"))
     assert {"dataset", "row", "var", "item"} <= set(prov[0])
-    assert not (ref / "inputs" / "odm" / "provenance-clean.json").exists()
+    assert not (ref / "inputs" / "clean" / "odm" / "provenance-clean.json").exists()
 
 
 def test_group_item_must_be_constant(tmp_path: Path) -> None:
@@ -177,7 +177,7 @@ def test_design_variable_missing_from_pool_is_refused(tmp_path: Path) -> None:
 
 def test_edc_visit_number_only_on_unscheduled_visits(built) -> None:
     ref, s = built
-    t = yamaa.read_odm(str(ref / "inputs/odm/snapshot.xml")).to_pylist()
+    t = yamaa.read_odm(str(ref / "inputs/clean/odm/snapshot.xml")).to_pylist()
     nums = [(r["StudyEventOID"], r["Value"]) for r in t if r["ItemOID"] == "IT.VISIT.UNSVISNUM"]
     assert nums == [("SE.UNSCHED", "3.1")]
     assert s["lossless"]["ok"]
@@ -204,7 +204,7 @@ def test_itemdef_order_follows_the_design(built) -> None:
 # ---------------------------------------------------------------- study design v2 (P3 U1)
 def test_crf_sources_derive_clean_values(built) -> None:
     ref, _ = built
-    t = yamaa.read_odm(str(ref / "inputs/odm/snapshot.xml")).to_pylist()
+    t = yamaa.read_odm(str(ref / "inputs/clean/odm/snapshot.xml")).to_pylist()
     v = {(r["SubjectKey"], r["ItemOID"]): r["Value"] for r in t}
     assert v[("701-001", "IT.ELIG.SEX")] == "F" and v[("701-002", "IT.ELIG.SEX")] == "M"  # copy of SEX
     assert v[("701-001", "IT.DM.FSTDOSDTC")] == "2014-01-02"  # earliest EXSTDTC
@@ -285,7 +285,7 @@ def test_study_build_spans_pools(tmp_path: Path) -> None:
     assert s["other_pools"]["test80"]["lossless_ok"] and s["other_pools"]["test80"]["subjects"] == 2
     meta = json.loads((ref / "odm" / "metadata-study.json").read_text(encoding="utf-8"))
     assert "NOT REPORTED" in meta["codelists"]["CL.ETHNIC"]
-    assert b"NOT REPORTED" in (ref / "inputs" / "odm" / "snapshot.xml").read_bytes()  # dev CRF shows the study codelist
+    assert b"NOT REPORTED" in (ref / "inputs" / "clean" / "odm" / "snapshot.xml").read_bytes()  # dev CRF shows the study codelist
 
 
 def test_pools_must_share_the_schedule(tmp_path: Path) -> None:

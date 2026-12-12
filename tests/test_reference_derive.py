@@ -70,7 +70,7 @@ def test_treatment_emergent_uses_iso_text_comparison(ref: Path) -> None:
     bi.build(ref)
     design = bo.yaml.safe_load(bo.DESIGN.read_text(encoding="utf-8"))
     frames = bo.load_pool(ref / "pool80" / "sdtm")
-    tables = {q.stem: pl.read_parquet(q) for q in (ref / "inputs" / "design").glob("*.parquet")}
+    tables = {q.stem: pl.read_parquet(q) for q in (ref / "inputs" / "clean" / "design").glob("*.parquet")}
     meta = bo.json.loads((ref / "odm" / "metadata-study.json").read_text(encoding="utf-8"))
     out = rd.derive(rd.collected_view(bo.crf_sources(frames, design), design), tables, meta["codelists"], design, {})
     q = dict(zip(out["suppae"]["IDVARVAL"].to_list(), out["suppae"]["QVAL"].to_list()))
@@ -80,5 +80,46 @@ def test_treatment_emergent_uses_iso_text_comparison(ref: Path) -> None:
 
 def test_missing_inputs_fail_loud(tmp_path: Path) -> None:
     r = _pool(tmp_path / "reference")
-    with pytest.raises(rd.DeriveError, match="inputs/design"):
+    with pytest.raises(rd.DeriveError, match="inputs/clean/design"):
         rd.run(r, "pool80")
+
+
+def test_odm_view_equals_the_pool_view_on_clean_data(ref: Path, tmp_path: Path) -> None:
+    """P3 U4a: the read-back view holds exactly what the ODM carries; on clean data that is the collected pool."""
+    design = bo.yaml.safe_load(bo.DESIGN.read_text(encoding="utf-8"))
+    st = bo.study(ref, design)
+    tables = {q.stem: pl.read_parquet(q) for q in (ref / "inputs" / "clean" / "design").glob("*.parquet")}
+    xml = tmp_path / "s.xml"
+    xml.write_bytes(bo.render(st.plans["pool80"], design, st.metadata))
+    odm = rd.odm_view(xml, st.plans["pool80"], st.pools["pool80"], tables, design)
+    pool = rd.collected_view(st.pools["pool80"], design)
+    for ds, a in pool.items():
+        b = odm[ds].select(a.columns)
+        if ds == "dm":
+            a, b = a.drop("ARM"), b.drop("ARM")   # ARM is the codelist decode, not ItemData
+        for c in a.columns:
+            x, y = rd._norm(a[c]), rd._norm(b[c].cast(a[c].dtype, strict=False))
+            assert x.to_list() == y.to_list(), (ds, c)
+
+
+def test_odm_view_sees_what_the_odm_drops(ref: Path, tmp_path: Path) -> None:
+    """A value removed from the ODM is missing in the view even though the pool still has it (S04-style)."""
+    design = bo.yaml.safe_load(bo.DESIGN.read_text(encoding="utf-8"))
+    st = bo.study(ref, design)
+    tables = {q.stem: pl.read_parquet(q) for q in (ref / "inputs" / "clean" / "design").glob("*.parquet")}
+    xml = tmp_path / "s.xml"
+    text = bo.render(st.plans["pool80"], design, st.metadata).decode("utf-8")
+    import re
+    text = re.sub(r'\s*<ItemData ItemOID="IT.VISIT.UNSVISNUM" Value="[^"]*"/>', "", text)
+    xml.write_text(text, encoding="utf-8")
+    view = rd.odm_view(xml, st.plans["pool80"], st.pools["pool80"], tables, design)
+    sv = view["sv"]
+    assert sv.filter(pl.col("VISITNUM").is_null()).height == 1      # the unscheduled visit lost its number
+    assert st.pools["pool80"]["sv"]["VISITNUM"].null_count() == 0     # the pool did not
+
+
+def test_design_v3_options_are_in_every_build(ref: Path) -> None:
+    meta = bo.json.loads((ref / "odm" / "metadata-study.json").read_text(encoding="utf-8"))
+    assert "FATAL" in meta["codelists"]["CL.AEOUT"] and {"DEATH", "OTHER"} <= set(meta["codelists"]["CL.DSDECOD"])
+    assert b'CodedValue="FATAL"' in (ref / "inputs" / "clean" / "odm" / "snapshot.xml").read_bytes()
+

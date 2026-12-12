@@ -2,7 +2,7 @@
 
 - **Generator:** `datagen/build_odm.py`, with `datagen/odm_design.yaml` as its design.
 - **Judge-side:** the design file is the answer key (CRF item → SDTM variable). It is never part of an agent run.
-- **Output:** `$REFERENCE_DIR/inputs/odm/snapshot.xml`, an ODM 1.3.2 **Snapshot** with no transactions (S01 is ENGINE_LIMIT).
+- **Output:** `$REFERENCE_DIR/inputs/clean/odm/snapshot.xml` (one directory per variant since P3 U4a), an ODM 1.3.2 **Snapshot** with no transactions (S01 is ENGINE_LIMIT).
 - **Judge-only provenance:** `$REFERENCE_DIR/odm/provenance-clean.json` maps every ItemData to its source row and variable.
 
 ## Layout
@@ -33,7 +33,7 @@
 - A test scans the design, the rendered inputs and `pipeline/decisions/` for words that would leak (origin, traps, trap ids, ASK, zero-diff) (P2 U3).
 
 ## Input bundle (P2 U3)
-`datagen/build_inputs.py` writes `$REFERENCE_DIR/inputs/`. It refuses to run if `odm/snapshot.xml` is stale.
+`datagen/build_inputs.py` writes `$REFERENCE_DIR/inputs/clean/`. It refuses to run if `odm/snapshot.xml` is stale.
 
 | File | Arms | Content |
 |---|---|---|
@@ -76,3 +76,16 @@
 - **Design tables** come from the union of the pools. Coverage and reproduction are checked on both pools: 0 gaps and 0 differences.
 - The test pool ODM is rendered and checked lossless (80 subjects, 0 mismatches) but not written yet. Variants come in P3 U4.
 - **SUPPDS** occurs only in the test pool and is outside the core CRF design. It is excluded from the zero-diff scope (`ignore_datasets`, owner ruling P3 U2).
+
+## Study design v3 and the read-back view (P3 U4a)
+- **Layout.** `$REFERENCE_DIR/inputs/<variant>/`. Moving the clean bundle to `inputs/clean/` was verified byte for byte: all 9 file hashes are unchanged.
+- **CRF options and SUPP qualifiers the pools never used.** Declared in the design, present in every variant:
+  - `codelist_extra`: CL.AEOUT gains FATAL, RECOVERED/RESOLVED WITH SEQUELAE, RECOVERING/RESOLVING and UNKNOWN; CL.DSDECOD gains DEATH and OTHER.
+  - `supp_extra`: SUPPDM RACE1–RACE5.
+  - Why: an injected value that is a valid CRF option must never read as "not in the codelist", and the codelist must not reveal a trap.
+- **Read-back view.** The reference derivation now builds its collected view from `yamaa.read_odm` of the rendered ODM, the same file an agent gets:
+  - every cell is the read-back value;
+  - the visit comes from the study event, or from the EDC visit number on unscheduled visits;
+  - line order comes from the repeat key;
+  - the VS test code comes from the item OID.
+  ARM is now derived as the CL.ARM decode of ARMCD (D-005), because it is not ItemData. Result: 0 differences on both pools. A test shows that a value removed from the ODM is missing in the view even though the pool still has it.

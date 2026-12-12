@@ -35,8 +35,8 @@
    - Evidence, trap links and deliberately unruled variables (RFSTDTC, C02) are judge-side in `datagen/decision_audit.yaml`.
    - A ruling must not take over an ASK trap's measurement point (KNOWLEDGE K50).
 6. **Visibility and distribution.**
-   - Everything is generated under `$REFERENCE_DIR/inputs/`.
-   - `inputs/MANIFEST.json` (runner-only, never distributed) lists each file's sha256 and arms (A, B):
+   - Everything is generated under `$REFERENCE_DIR/inputs/<variant>/`: `clean` now; `dev` and `test` (trap variants) from P3 U4. Each variant is self-contained. The runner copies one variant's contents to the run's `inputs/`; the variant name never enters the run. (Amended P3 U4a.)
+   - `inputs/<variant>/MANIFEST.json` (runner-only, never distributed) lists each file's sha256 and arms (A, B):
 
      | Visible to | Files |
      |---|---|

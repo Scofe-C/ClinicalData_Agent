@@ -1,7 +1,7 @@
 """Build the clean ODM-XML snapshot from the reference pool (judge-side).
 
 Reads   $REFERENCE_DIR/pool80/sdtm/*.parquet and datagen/odm_design.yaml (the answer key)
-Writes  $REFERENCE_DIR/inputs/odm/snapshot.xml             agent-distributable input
+Writes  $REFERENCE_DIR/inputs/clean/odm/snapshot.xml       agent-distributable input (variant `clean`)
         $REFERENCE_DIR/odm/provenance-clean.json        judge-only: ItemData <-> source row/variable
 Prints  a values-free summary, including the lossless read-back check (via yamaa.read_odm).
 
@@ -538,6 +538,11 @@ def load_pool(pool_sdtm: Path) -> dict[str, pl.DataFrame]:
     return out
 
 
+def variant_dir(ref: Path, variant: str = "clean") -> Path:
+    """$REFERENCE_DIR/inputs/<variant>/: one self-contained input bundle per variant (clean, dev, test)."""
+    return ref / "inputs" / variant
+
+
 POOLS = ("pool80", "test80")  # dev pool first; test80 is the sealed test pool (P3 U2)
 _DATE = {"date": 0, "partialDate": 1, "datetime": 2, "partialDatetime": 3}
 
@@ -585,7 +590,13 @@ def study(ref: Path, design: dict[str, Any]) -> Study:
     events = {p: [(e["oid"], e["name"]) for e in pl_.events] for p, pl_ in plans.items()}
     if len({tuple(v) for v in events.values()}) > 1:
         raise BuildError("pools disagree on the scheduled visits; the study build needs one schedule")
-    return Study(pools, plans, merge_metadata([metadata_of(plans[p]) for p in plans]))
+    meta = merge_metadata([metadata_of(plans[p]) for p in plans])
+    used = {i.get("codelist") for f in design["forms"] for i in f.get("items", []) + f.get("group_items", []) + f.get("test_items", [])}
+    for cl, values in design.get("codelist_extra", {}).items():  # CRF options nobody happened to pick (v3)
+        if cl not in used:
+            raise BuildError(f"codelist_extra: {cl} is not used by any designed item")
+        meta["codelists"][cl] = dict(sorted({**meta["codelists"].get(cl, {}), **{v: v for v in values}}.items()))
+    return Study(pools, plans, meta)
 
 
 def build(ref: Path, design_path: Path = DESIGN) -> dict[str, Any]:
@@ -601,7 +612,7 @@ def build(ref: Path, design_path: Path = DESIGN) -> dict[str, Any]:
     stale = ref / "odm" / "metadata-clean.json"   # renamed in P3 U2
     if stale.is_file():
         stale.unlink()
-    out = ref / "inputs" / "odm" / "snapshot.xml"
+    out = variant_dir(ref) / "odm" / "snapshot.xml"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(xml)
     prov = ref / "odm" / "provenance-clean.json"
