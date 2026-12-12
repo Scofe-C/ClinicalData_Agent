@@ -1,6 +1,6 @@
 id: D-011
 question: "How is SUPPAE AETRTEM derived?"
 ruling: >-
-  One SUPPAE record per AE with IDVAR = AESEQ and QNAM = AETRTEM. QVAL = Y when AESTDTC is a complete date on or after RFXSTDTC, otherwise N (including partial start dates). QLABEL, QORIG and QEVAL come from inputs/design/supp_qualifiers.parquet.
+  One SUPPAE record per AE with IDVAR = AESEQ and QNAM = AETRTEM. QVAL = Y when AESTDTC is on or after RFXSTDTC, otherwise N. A partial AESTDTC counts as on or after only when its known part is later than the same part of RFXSTDTC (for example, a start month after the first-dose month); a partial date in the first-dose month or year is N. A missing AESTDTC is N. QLABEL, QORIG and QEVAL come from inputs/design/supp_qualifiers.parquet.
 who: owner
 date: 2026-12-11

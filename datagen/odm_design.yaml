@@ -165,6 +165,7 @@ forms:
       - {suffix: ORRES, var: VSORRES, question: "{test} result"}
       - {suffix: ORRESU, var: VSORRESU, question: "{test} unit", codelist: CL.VSORRESU}
       - {suffix: LOC, var: VSLOC, question: "{test} location", codelist: CL.VSLOC}
+      - {suffix: STAT, var: VSSTAT, question: "{test} not done", codelist: CL.VSSTAT}   # P3 U2: collected in the test pool
     tests:
       - {code: SYSBP, label: Systolic blood pressure, group: IG.VS_TPT}
       - {code: DIABP, label: Diastolic blood pressure, group: IG.VS_TPT}

@@ -1,6 +1,6 @@
 id: D-013
 question: "Where do the vital-sign test and timepoint descriptors come from?"
 ruling: >-
-  VSTEST and VSSTRESU are looked up by VSTESTCD in inputs/design/vs_tests.parquet. VSTPTNUM, VSELTM and VSTPTREF are looked up by VSTPT in inputs/design/vs_timepoints.parquet; they are null when VSTPT is null.
+  VSTEST and VSSTRESU are looked up by VSTESTCD in inputs/design/vs_tests.parquet; VSSTRESU is null when the record has no result (test not done). VSTPTNUM, VSELTM and VSTPTREF are looked up by VSTPT in inputs/design/vs_timepoints.parquet; they are null when VSTPT is null.
 who: owner
 date: 2026-12-11

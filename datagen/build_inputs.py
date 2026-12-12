@@ -43,6 +43,8 @@ LOOKUPS: dict[str, tuple[tuple[str, ...], list[str], list[str]]] = {
     "supp_qualifiers": (("suppae", "suppdm"), ["RDOMAIN", "QNAM"], ["IDVAR", "QLABEL", "QORIG", "QEVAL"]),
 }
 # Only qualifiers with a ruling (D-011, D-012). EFFICACY is outside the zero-diff scope.
+# A looked-up column that is null when the record has no result (D-013: tests not done have no VSSTRESU).
+ONLY_WITH_RESULT = {"VSSTRESU": "VSORRES"}
 RULED_QNAMS = ("AETRTEM", "COMPLT8", "COMPLT16", "COMPLT24")
 # Study constants a ruling points to (D-006).
 CONSTANTS = (("ex", "EXDOSU"), ("ex", "EXDOSFRM"), ("ex", "EXDOSFRQ"), ("ex", "EXROUTE"))
@@ -139,6 +141,9 @@ def reproduction(sdtm: dict[str, pl.DataFrame], tables: dict[str, pl.DataFrame],
                 df = df.filter(pl.col("QNAM").is_in(RULED_QNAMS))
             j = df.join(t, on=key, how="left")
             for c in cols:
+                if c in ONLY_WITH_RESULT and ONLY_WITH_RESULT[c] in j.columns:
+                    j = j.with_columns(pl.when(pl.col(ONLY_WITH_RESULT[c]).is_null()).then(None)
+                                       .otherwise(pl.col(f"_t_{c}")).alias(f"_t_{c}"))
                 res[f"{s}.{c}"] = {"checked": j.height, "differ": j.filter(~_same(c, f"_t_{c}")).height}
     return dict(sorted(res.items()))
 
@@ -165,9 +170,13 @@ def coverage(sdtm: dict[str, pl.DataFrame], design: dict[str, Any], cov: dict[st
         vs = {v for i in specs for v in (i["var"], i.get("decode_var")) if v}
         odm.setdefault(f["domain"], set()).update(vs | ({f["test_var"]} if f.get("test_var") else set()))
     excluded = {(e.get("dataset"), e["column"]) for e in zero_diff.get("ignore_columns", [])}
+    skipped = {e["dataset"] for e in zero_diff.get("ignore_datasets", [])}
     problems: list[str] = []
     counts: dict[str, int] = {}
     for ds, df in sorted(sdtm.items()):
+        if ds in skipped:
+            counts["excluded dataset"] = counts.get("excluded dataset", 0) + df.width
+            continue
         explicit = {**cov.get("all_datasets", {}), **cov.get("datasets", {}).get(ds, {})}
         for col in df.columns:
             basis = explicit.get(col) or ("ODM" if col in odm.get(ds, set()) else None)
@@ -188,19 +197,23 @@ def coverage(sdtm: dict[str, pl.DataFrame], design: dict[str, Any], cov: dict[st
 # --------------------------------------------------------------------------- run
 def build(ref: Path, design_path: Path = bo.DESIGN) -> dict[str, Any]:
     design = yaml.safe_load(design_path.read_text(encoding="utf-8"))
-    sdtm = bo.load_pool(ref / "pool80" / "sdtm")
     pool_manifest = ref / "pool80" / "MANIFEST.json"
     if not pool_manifest.is_file():
         raise InputsError("pool80/MANIFEST.json is missing (run datagen.adapt_reference)")
-    cov = coverage(sdtm, design, yaml.safe_load(COVERAGE.read_text(encoding="utf-8")),
-                   yaml.safe_load(ZERO_DIFF.read_text(encoding="utf-8")),
-                   {p.stem for p in DECISIONS.glob("D-*.yaml")})
-    if cov["problems"]:
-        raise InputsError("variable coverage: " + "; ".join(cov["problems"]))
-    plan = bo.make_plan(bo.crf_sources(sdtm, design), design)
+    st = bo.study(ref, design)
+    raw = {p: bo.load_pool(ref / p / "sdtm") for p in st.pools}   # without the CRF-only fields
+    sdtm, plan = raw["pool80"], st.plans["pool80"]
+    covs = {}
+    for name, frames in raw.items():
+        covs[name] = coverage(frames, design, yaml.safe_load(COVERAGE.read_text(encoding="utf-8")),
+                              yaml.safe_load(ZERO_DIFF.read_text(encoding="utf-8")),
+                              {p.stem for p in DECISIONS.glob("D-*.yaml")})
+        if covs[name]["problems"]:
+            raise InputsError(f"variable coverage ({name}): " + "; ".join(covs[name]["problems"]))
+    cov = covs["pool80"]
     inputs = ref / "inputs"
     odm_path = inputs / "odm" / "snapshot.xml"
-    xml = bo.render(plan, design)
+    xml = bo.render(plan, design, st.metadata)
     if not odm_path.is_file() or odm_path.read_bytes() != xml:
         raise InputsError("inputs/odm/snapshot.xml is missing or stale (run datagen.build_odm)")
 
@@ -210,7 +223,9 @@ def build(ref: Path, design_path: Path = bo.DESIGN) -> dict[str, Any]:
         "crf/blank.md": (render_crf.render(xml).encode("utf-8"), ["A"]),
         "crf/annotated.md": (render_crf.render(xml, ann, notes, study_notes).encode("utf-8"), ["B"]),
     }
-    tables = design_tables(sdtm, plan)
+    union = {ds: pl.concat([raw[p][ds] for p in raw if ds in raw[p]], how="diagonal_relaxed")
+             for ds in sorted({d for frames in raw.values() for d in frames})}
+    tables = design_tables(union, plan)   # protocol-level: one study build for every pool
     (inputs / "design").mkdir(parents=True, exist_ok=True)
     for name, df in tables.items():
         p = inputs / "design" / f"{name}.parquet"
@@ -245,6 +260,9 @@ def build(ref: Path, design_path: Path = bo.DESIGN) -> dict[str, Any]:
         "annotated_items": len(ann),
         "reproduction": reproduction(sdtm, tables, prefix),
         "coverage": cov["columns_by_basis"],
+        "other_pools": {p: {"coverage": covs[p]["columns_by_basis"],
+                            "reproduction_differ": sum(v["differ"] for v in reproduction(raw[p], tables, prefix).values())}
+                        for p in raw if p != "pool80"},
     }
 
 
@@ -257,7 +275,8 @@ def main(argv: list[str] | None = None) -> int:
         log.error("%s", e)
         return 1
     print(json.dumps(summary, indent=1))
-    differ = [k for k, v in summary["reproduction"].items() if v["differ"]]
+    differ = [k for k, v in summary["reproduction"].items() if v["differ"]] + \
+        [p for p, o in summary["other_pools"].items() if o["reproduction_differ"]]
     if differ:
         log.error("design tables do not reproduce: %s", ", ".join(differ))
         return 1

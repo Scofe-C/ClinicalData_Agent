@@ -305,6 +305,16 @@ def _horizontal(form, ds, df, skey, where, register, add, alias) -> list[Instanc
     unknown = set(df[form["test_var"]].unique().to_list()) - set(tests)
     if unknown:
         raise BuildError(f"{ds}: tests missing from the design: {sorted(unknown)}")
+
+    def test_item(code: str, ti: dict[str, Any]) -> ItemSpec:
+        return register({"var": ti["var"], "codelist": ti.get("codelist")}, ds, oid=f"IT.VS.{code}.{ti['suffix']}",
+                        question=ti["question"].format(test=tests[code]["label"]))
+
+    for gi in form["group_items"]:  # every designed field exists, filled in or not (P3 U2)
+        register(gi, ds)
+    for code in tests:
+        for ti in form["test_items"]:
+            test_item(code, ti)
     for (usubjid, visitnum), grp in df.group_by(["USUBJID", "VISITNUM"], maintain_order=True):
         event, erep = where(ds, usubjid, visitnum)
         n_rep = 0
@@ -330,10 +340,7 @@ def _horizontal(form, ds, df, skey, where, register, add, alias) -> list[Instanc
                 if tests[code]["group"] != gid:
                     raise BuildError(f"{ds}: test {code} found outside its designed group")
                 for ti in form["test_items"]:
-                    spec = {"var": ti["var"], "codelist": ti.get("codelist")}
-                    it = register(spec, ds, oid=f"IT.VS.{code}.{ti['suffix']}",
-                                  question=ti["question"].format(test=tests[code]["label"]))
-                    add(inst, it, ds, r)
+                    add(inst, test_item(code, ti), ds, r)
             out.append(inst)
     return out
 
@@ -425,12 +432,19 @@ def render(plan: Plan, design: dict[str, Any], metadata: dict[str, Any] | None =
             if not oid.startswith(ALIAS) and oid not in group_items[inst.group]:
                 group_items[inst.group].append(oid)
     for f in design["forms"]:  # designed fields appear even when no subject filled them in
-        g = (f.get("group") or {}).get("oid")
-        if f["layout"] == "horizontal" or g not in form_groups.get(f["oid"], []):
-            continue
-        for spec in f.get("items", []):
-            if spec["oid"] in plan.items and spec["oid"] not in group_items[g]:
-                group_items[g].append(spec["oid"])
+        if f["layout"] == "horizontal":
+            designed = [(g["oid"], [gi["oid"] for gi in f["group_items"] if gi.get("only_group", g["oid"]) == g["oid"]]
+                         + [f"IT.VS.{t['code']}.{ti['suffix']}" for t in f["tests"] if t["group"] == g["oid"]
+                            for ti in f["test_items"]]) for g in f["groups"]]
+        else:
+            g = (f.get("group") or {}).get("oid")
+            designed = [(g, [spec["oid"] for spec in f.get("items", [])])]
+        for g, oids in designed:
+            if g not in form_groups.get(f["oid"], []):
+                continue
+            for oid in oids:
+                if oid in plan.items and oid not in group_items[g]:
+                    group_items[g].append(oid)
     for f in [x for x in form_order if form_groups.get(x)]:
         fd = _el(mdv, "FormDef", OID=f, Name=names[f], Repeating="No")
         for g in sorted(form_groups[f]):
@@ -524,14 +538,69 @@ def load_pool(pool_sdtm: Path) -> dict[str, pl.DataFrame]:
     return out
 
 
+POOLS = ("pool80", "test80")  # dev pool first; test80 is the sealed test pool (P3 U2)
+_DATE = {"date": 0, "partialDate": 1, "datetime": 2, "partialDatetime": 3}
+
+
+def merge_metadata(metas: list[dict[str, Any]]) -> dict[str, Any]:
+    """One study build for all pools: codelists united, lengths maxed, types widened."""
+    items: dict[str, dict[str, Any]] = {}
+    for m in metas:
+        for oid, it in m["items"].items():
+            if oid not in items:
+                items[oid] = dict(it)
+                continue
+            a, b = items[oid]["DataType"], it["DataType"]
+            if a != b:
+                if a in _DATE and b in _DATE:
+                    rank = max(_DATE[a], _DATE[b])
+                    dt = "partialDatetime" if (_DATE[a] < 2) != (_DATE[b] < 2) else [*_DATE][rank]
+                else:
+                    dt = "float" if {a, b} == {"integer", "float"} else "text"
+                items[oid]["DataType"] = dt
+            lens = [int(x) for x in (items[oid]["Length"], it["Length"]) if x]
+            items[oid]["Length"] = str(max(lens)) if lens and items[oid]["DataType"] in ("text", "integer", "float") else None
+    codelists: dict[str, dict[str, str]] = {}
+    for m in metas:
+        for cl, entries in m["codelists"].items():
+            for coded, dec in entries.items():
+                if codelists.setdefault(cl, {}).setdefault(coded, dec) != dec:
+                    raise BuildError(f"codelist {cl}: pools decode one coded value differently")
+    return {"items": items, "codelists": {cl: dict(sorted(e.items())) for cl, e in sorted(codelists.items())}}
+
+
+@dataclass
+class Study:
+    """The clean study build: every pool, its plan, and the metadata shared by all of them."""
+    pools: dict[str, dict[str, pl.DataFrame]]   # CRF-augmented SDTM per pool
+    plans: dict[str, Plan]
+    metadata: dict[str, Any]
+
+
+def study(ref: Path, design: dict[str, Any]) -> Study:
+    pools = {p: crf_sources(load_pool(ref / p / "sdtm"), design) for p in POOLS if (ref / p / "sdtm").is_dir()}
+    if "pool80" not in pools:
+        raise BuildError("no pool80 (run datagen.adapt_reference)")
+    plans = {p: make_plan(s, design) for p, s in pools.items()}
+    events = {p: [(e["oid"], e["name"]) for e in pl_.events] for p, pl_ in plans.items()}
+    if len({tuple(v) for v in events.values()}) > 1:
+        raise BuildError("pools disagree on the scheduled visits; the study build needs one schedule")
+    return Study(pools, plans, merge_metadata([metadata_of(plans[p]) for p in plans]))
+
+
 def build(ref: Path, design_path: Path = DESIGN) -> dict[str, Any]:
+    import tempfile
+
     design = yaml.safe_load(design_path.read_text(encoding="utf-8"))
-    sdtm = crf_sources(load_pool(ref / "pool80" / "sdtm"), design)
-    plan = make_plan(sdtm, design)
-    xml = render(plan, design)
-    meta = ref / "odm" / "metadata-clean.json"   # judge-side: frozen metadata for trap variants
+    st = study(ref, design)
+    sdtm, plan = st.pools["pool80"], st.plans["pool80"]
+    xml = render(plan, design, st.metadata)
+    meta = ref / "odm" / "metadata-study.json"   # judge-side: the frozen study build for trap variants
     meta.parent.mkdir(parents=True, exist_ok=True)
-    meta.write_text(json.dumps(metadata_of(plan), indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    meta.write_text(json.dumps(st.metadata, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    stale = ref / "odm" / "metadata-clean.json"   # renamed in P3 U2
+    if stale.is_file():
+        stale.unlink()
     out = ref / "inputs" / "odm" / "snapshot.xml"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(xml)
@@ -539,6 +608,15 @@ def build(ref: Path, design_path: Path = DESIGN) -> dict[str, Any]:
     prov.parent.mkdir(parents=True, exist_ok=True)
     prov.write_text(json.dumps(provenance(plan)) + "\n", encoding="utf-8")
     check = lossless_check(out, plan, sdtm)
+    others = {}
+    for name in [p for p in st.plans if p != "pool80"]:  # checked, not written: variants come in P3 U4
+        with tempfile.TemporaryDirectory() as tmp:
+            x = Path(tmp) / "snapshot.xml"
+            x.write_bytes(render(st.plans[name], design, st.metadata))
+            c = lossless_check(x, st.plans[name], st.pools[name])
+        others[name] = {"subjects": len({i.subject for i in st.plans[name].instances}), "lossless_ok": c["ok"],
+                        "odm_item_data": c["odm_item_data"], "mismatches": sum(v["mismatch"] for v in c["variables"].values()),
+                        "uncovered_variables": c["uncovered_variables"]}
     forms = defaultdict(int)
     for i in plan.instances:
         forms[f"{i.form}/{i.group}"] += 1
@@ -550,6 +628,7 @@ def build(ref: Path, design_path: Path = DESIGN) -> dict[str, Any]:
         "item_group_instances": dict(sorted(forms.items())),
         "items_defined": len(plan.items), "codelists": len(plan.decodes),
         "lossless": check,
+        "other_pools": others,
     }
 
 
@@ -562,7 +641,7 @@ def main(argv: list[str] | None = None) -> int:
         log.error("%s", e)
         return 1
     print(json.dumps(summary, indent=1))
-    return 0 if summary["lossless"]["ok"] else 1
+    return 0 if summary["lossless"]["ok"] and all(o["lossless_ok"] for o in summary["other_pools"].values()) else 1
 
 
 if __name__ == "__main__":

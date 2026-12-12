@@ -65,3 +65,14 @@
 - **Every designed field appears in the metadata,** even when nobody filled it in, such as unticked race boxes or date of death (pool80 has no deaths). The type comes from the variable name; the length comes from the codelist.
 - **Frozen metadata.** `build_odm` writes the clean build's DataType, Length and codelists to the judge-side `$REFERENCE_DIR/odm/metadata-clean.json`. Trap variants render with it, so injected values never show in the metadata. A test checks that the MetaDataVersion is byte-identical. S05 and S07 change metadata on purpose and will be declared exceptions (P3 U4).
 - **X02 needs no new field.** VSDTC (the VS form date) equals SVSTDTC in all 7584 VS records, so X02 is injected as a mismatch.
+
+## One study build for every pool (P3 U2)
+- `adapt_reference` also draws the **test pool** `test80`:
+  - 80 subjects, disjoint from pool80;
+  - the same planned × actual arm strata;
+  - seed 20261212.
+- **Shared study build.** `build_odm.study` builds both pools. They must share the scheduled visits. The ODM metadata is the **union** of the pools: codelists are combined, lengths take the maximum, and types are widened. It is frozen in `$REFERENCE_DIR/odm/metadata-study.json`. The dev ODM therefore shows the study-wide codelists, as a real CRF build would.
+- **VSSTAT.** "Not done" items were added to every VS test. VSSTAT is collected in the test pool (8 records) and is always empty in pool80. Every designed field of the horizontal VS form now appears in the metadata.
+- **Design tables** come from the union of the pools. Coverage and reproduction are checked on both pools: 0 gaps and 0 differences.
+- The test pool ODM is rendered and checked lossless (80 subjects, 0 mismatches) but not written yet. Variants come in P3 U4.
+- **SUPPDS** occurs only in the test pool and is outside the core CRF design. It is excluded from the zero-diff scope (`ignore_datasets`, owner ruling P3 U2).

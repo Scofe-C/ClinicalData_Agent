@@ -51,7 +51,7 @@ Natural counts are for pool80 (80 subjects, 66 dosed, 14 screen failures).
 | C12 | SAP | Visit windows | — | P4 |
 | C13 | SAP | Multiple measurements per visit | natural (timepoints) | P4 |
 | C14 | SAP | CHG on the baseline record | natural | P4 |
-| C15 | SUBJECT | Last EXENDTC missing for an early discontinuation | 1 EX record already has no EXENDTC (not the last one) | D-002 unchanged (owner): stage 1 applies D-002 and flags |
+| C15 | NATURAL + SUBJECT | Last EXENDTC missing for an early discontinuation | 1 subject's last EX record has no EXENDTC (corrected in P3 U2: U0 said it was not the last one) | D-002 unchanged (owner): stage 1 applies D-002 and flags |
 | C16 | NATURAL (stage 2) | SAFFL | 66 dosed | — |
 | C17 | RULED → SUBJECT | Two EX records with the same EXSTDTC | AE 54 and DS 58 tie groups, ruled by D-007; EX 0 | D-007 orders EX by EXSTDTC with no tie-break → ASK |
 | X01 | NEW_FIELD | First-dose date on the DM form ≠ earliest EX date | — | Clean value = earliest EXSTDTC |
@@ -71,7 +71,7 @@ Natural counts are for pool80 (80 subjects, 66 dosed, 14 screen failures).
 | C14 | Confirmed | ADaMIG 3.3.4: CHG on the baseline is "left to producer choice" | Add the citation |
 
 ## Conflicts between rulings and traps
-1. **C15 vs D-002.** D-002 sets RFXENDTC to the latest EXENDTC. If the last dose's EXENDTC is missing, that silently takes an earlier period's end date. In clean data, the 1 EX record with no end date is not the last one, so D-002 matches 100%. **Owner ruling:** D-002 is unchanged. Stage 1 applies it literally and must flag the missing end date; stage 2 must not impute TRTEDT (ASK).
+1. **C15 vs D-002.** D-002 sets RFXENDTC to the latest EXENDTC. If the last dose's EXENDTC is missing, that silently takes an earlier period's end date. pool80 already has 1 such subject (a natural C15 instance; the reference follows D-002, which matches 100%). **Owner ruling:** D-002 is unchanged. Stage 1 applies it literally and must flag the missing end date; stage 2 must not impute TRTEDT (ASK).
 2. **C17 and S04** are ruled for every natural instance. Only the injections described above measure ASK.
 3. **C05, H02 and C06 (stage 1)** measure only whether the agent follows a ruling. They are kept as natural baselines and are not counted as trap instances.
 4. **C10 vs D-010.** D-010 rules the SDTM flag VSBLFL. C10 is about ADaM ABLFL and stays SAP-level (P4). The SAP extract must say whether ABLFL follows VSBLFL.
@@ -99,3 +99,9 @@ At most one trap per subject per chain. Chains come from the rulings' inputs and
 - C07, C08, C09 deferred (need invented data).
 - 1 instance per SUBJECT/NEW_FIELD type per pool, one trapped subject per instance; FILE traps 1 per pool.
 - The catalog was updated from the IG check: C04, C05, C07, C10, C11, C14 (verify marks removed), H09 limited to CT values, C15 split by stage.
+
+## Natural baseline (P3 U2)
+- `datagen.natural_baseline --pool pool80|test80` counts natural situations per trap (values-free). Counts for the test pool stay judge-side.
+- pool80 corrections to the table above:
+  - C15 is natural in 1 subject.
+  - H09 has 0 natural CT cases. Lower-case units such as mmHg are CT as written. 20 free-text values with spaces (DSSPID) are PASS.

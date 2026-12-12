@@ -10,6 +10,7 @@ outside_zero_diff: see datagen/zero_diff_scope.yaml (DM.RFPENDTC, SUPPDM QNAM = 
 approvals:
   D-001..D-012: P2 U2 checkpoint, 2026-12-11
   D-013, D-008 VISITDY: P2 U3 checkpoint, 2026-12-11
+  D-011 partial dates, D-013 VSSTRESU without result: P3 U2 checkpoint, 2026-12-11 (approved); both found on the test pool
 decisions:
   D-001:
     evidence: USUBJID 100% (n=80); STUDYID/DOMAIN/AGEU constant 100%; datagen.derivation_check on pool80, 2026-12-11
@@ -51,12 +52,12 @@ decisions:
     related_traps:
     - C10
   D-011:
-    evidence: 100% (n=273); datagen.derivation_check on pool80, 2026-12-11
+    evidence: 100% (n=273) on pool80. The first wording (partial dates always N) matched pool80 100% but test80 only 98.1% (6 differ); ISO-text comparison (the amended wording) matches both pools 100% (P3 U2)
     related_traps:
     - C11
   D-012:
     evidence: record set exact for COMPLT8/16/24 (0 extra, 0 missing); datagen.derivation_check on pool80, 2026-12-11
     related_traps: []
   D-013:
-    evidence: VSTEST, VSSTRESU 100% (n=7584); VSTPTNUM, VSELTM, VSTPTREF 100% (n=6297 with a timepoint); datagen.build_inputs reproduction on pool80, 2026-12-11
+    evidence: VSTEST, VSSTRESU 100% (n=7584); VSTPTNUM, VSELTM, VSTPTREF 100% (n=6297 with a timepoint); datagen.build_inputs reproduction on pool80, 2026-12-11. VSSTRESU null without a result, from 8 not-done records in test80 (P3 U2); both pools 0 differences after the amendment
     related_traps: []

@@ -4,6 +4,8 @@ Reads   $REFERENCE_DIR/full/{sdtm,adam}/*.parquet
 Writes  $REFERENCE_DIR/adapted/{sdtm,adam}/*.parquet    all subjects, adaptations applied
         $REFERENCE_DIR/pool80/{sdtm,adam}/*.parquet     the stratified subject pool
         $REFERENCE_DIR/pool80/MANIFEST.json             seed, strata, subjects, hashes, adaptation log
+        $REFERENCE_DIR/test80/{sdtm,adam}/*.parquet     the TEST pool: same strata, disjoint from pool80 (P3 U2)
+        $REFERENCE_DIR/test80/MANIFEST.json             its seed, strata, subjects, hashes
 Prints  a values-free summary (counts only).
 
 Adaptations (docs/experiment/reference-adaptations.md; rulings in reference-gap-report.md):
@@ -37,6 +39,8 @@ log = logging.getLogger("datagen.adapt_reference")
 
 SEED = 20261211
 POOL_SIZE = 80
+TEST_SEED = 20261212   # owner ruling P3: a separate test pool, never seen during development
+TEST_POOL = "test80"
 SCREEN_FAILURE = "SCREEN FAILURE"
 DM_ARM_COLUMNS = ("ARM", "ARMCD", "ACTARM", "ACTARMCD")
 # ADaM columns that copy or derive from the arm; only cells holding a screen-failure label are nulled.
@@ -134,9 +138,11 @@ def allocate(strata: dict[tuple[str, str], list[str]], size: int) -> dict[tuple[
     return {k: min(n, len(strata[k])) for k, n in alloc.items()}
 
 
-def draw_pool(full_dm: pa.Table, seed: int = SEED, size: int = POOL_SIZE) -> tuple[list[str], dict[str, Any]]:
-    """Stratify by the ORIGINAL planned x actual arm codes (keeps screen failures and ARM != ACTARM)."""
-    rows = full_dm.select(["USUBJID", "ARMCD", "ACTARMCD"]).to_pylist()
+def draw_pool(full_dm: pa.Table, seed: int = SEED, size: int = POOL_SIZE,
+              exclude: frozenset[str] = frozenset()) -> tuple[list[str], dict[str, Any]]:
+    """Stratify by the ORIGINAL planned x actual arm codes (keeps screen failures and ARM != ACTARM).
+    `exclude` removes subjects first (the test pool excludes the dev pool)."""
+    rows = [r for r in full_dm.select(["USUBJID", "ARMCD", "ACTARMCD"]).to_pylist() if r["USUBJID"] not in exclude]
     strata: dict[tuple[str, str], list[str]] = {}
     for r in rows:
         strata.setdefault((r["ARMCD"] or "<none>", r["ACTARMCD"] or "<none>"), []).append(r["USUBJID"])
@@ -154,7 +160,7 @@ def draw_pool(full_dm: pa.Table, seed: int = SEED, size: int = POOL_SIZE) -> tup
 def subset(tables: Tables, subjects: list[str]) -> tuple[Tables, list[str]]:
     """Keep the pool's subjects; datasets left empty are omitted (empty datasets are not submitted,
     and an empty XPT made CORE fail to build its evaluation datasets: P1 U4)."""
-    keep = pa.array(subjects)
+    keep = pa.array(subjects, type=pa.string())
     out, empty = {}, []
     for n, t in tables.items():
         s = t.filter(pc.is_in(t.column("USUBJID"), keep)) if "USUBJID" in t.column_names else t
@@ -177,6 +183,21 @@ def _write(tables: Tables, d: Path) -> dict[str, dict[str, Any]]:
     return out
 
 
+def write_pool(ref: Path, name: str, sdtm: Tables, adam: Tables, subjects: list[str],
+               info: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any]:
+    pool_sdtm, empty_sdtm = subset(sdtm, subjects)
+    pool_adam, empty_adam = subset(adam, subjects)
+    for d in (ref / name / "sdtm", ref / name / "adam"):  # never leave a stale file from a prior run
+        for stale in d.glob("*.parquet") if d.exists() else []:
+            if stale.stem in empty_sdtm + empty_adam:
+                stale.unlink()
+    files = {"sdtm": _write(pool_sdtm, ref / name / "sdtm"), "adam": _write(pool_adam, ref / name / "adam")}
+    manifest = {**extra, "pool": {**info, "subjects": subjects},
+                "pool_omitted_empty": sorted(empty_sdtm + empty_adam), "pool_files": files}
+    (ref / name / "MANIFEST.json").write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
+    return manifest
+
+
 def run(ref: Path) -> dict[str, Any]:
     sdtm, adam = _read(ref / "full" / "sdtm"), _read(ref / "full" / "adam")
     for need in ("dm", "suppdm"):
@@ -197,25 +218,16 @@ def run(ref: Path) -> dict[str, Any]:
     adapted = {"sdtm": _write(sdtm, ref / "adapted" / "sdtm"), "adam": _write(adam, ref / "adapted" / "adam")}
 
     subjects, pool_info = draw_pool(original_dm)
-    pool_sdtm, empty_sdtm = subset(sdtm, subjects)
-    pool_adam, empty_adam = subset(adam, subjects)
-    for d in (ref / "pool80" / "sdtm", ref / "pool80" / "adam"):  # never leave a stale file from a prior run
-        for stale in d.glob("*.parquet") if d.exists() else []:
-            if stale.stem in empty_sdtm + empty_adam:
-                stale.unlink()
-    pool = {"sdtm": _write(pool_sdtm, ref / "pool80" / "sdtm"), "adam": _write(pool_adam, ref / "pool80" / "adam")}
-    full_manifest = (ref / "MANIFEST.json").read_bytes()
-    manifest = {
-        "schema_version": 1,
-        "source_manifest_sha256": hashlib.sha256(full_manifest).hexdigest(),
-        "screen_failure_subjects": len(sf),
-        "adaptations": log_entries,
-        "diff_ignore_columns": DIFF_IGNORE_COLUMNS,
-        "pool": {**pool_info, "subjects": subjects},
-        "pool_omitted_empty": sorted(empty_sdtm + empty_adam),
-        "adapted_files": adapted, "pool_files": pool,
-    }
-    (ref / "pool80" / "MANIFEST.json").write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
+    common = {"schema_version": 1,
+              "source_manifest_sha256": hashlib.sha256((ref / "MANIFEST.json").read_bytes()).hexdigest(),
+              "screen_failure_subjects": len(sf), "adaptations": log_entries,
+              "diff_ignore_columns": DIFF_IGNORE_COLUMNS}
+    manifest = write_pool(ref, "pool80", sdtm, adam, subjects, pool_info, {**common, "adapted_files": adapted})
+    test_subjects, test_info = draw_pool(original_dm, TEST_SEED, POOL_SIZE, frozenset(subjects))
+    if set(test_subjects) & set(subjects):
+        raise FetchError("test pool overlaps the dev pool")
+    test = write_pool(ref, TEST_POOL, sdtm, adam, test_subjects, test_info, common)
+    manifest["test_pool"] = {k: v for k, v in test.items() if k not in common}
     return manifest
 
 
@@ -228,6 +240,8 @@ def summary(manifest: dict[str, Any]) -> dict[str, Any]:
         "pool": {k: v for k, v in manifest["pool"].items() if k != "subjects"},
         "pool_omitted_empty": manifest["pool_omitted_empty"],
         "pool_rows": {kind: {n: f["rows"] for n, f in files.items()} for kind, files in manifest["pool_files"].items()},
+        "test_pool": {k: v for k, v in manifest["test_pool"]["pool"].items() if k != "subjects"},
+        "test_pool_omitted_empty": manifest["test_pool"]["pool_omitted_empty"],
     }
 
 

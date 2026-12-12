@@ -254,5 +254,51 @@ def test_frozen_metadata_hides_injected_values(tmp_path: Path) -> None:
 
 def test_frozen_metadata_is_judge_side(built) -> None:
     ref, _ = built
-    assert (ref / "odm" / "metadata-clean.json").is_file()
+    assert (ref / "odm" / "metadata-study.json").is_file()
     assert not list((ref / "inputs").rglob("metadata*"))
+
+
+# ---------------------------------------------------------------- one study build for all pools (P3 U2)
+def test_merge_metadata_widens_and_unites() -> None:
+    a = {"items": {"I1": {"DataType": "date", "Length": None}, "I2": {"DataType": "integer", "Length": "2"},
+                   "I3": {"DataType": "text", "Length": "3"}}, "codelists": {"CL.X": {"A": "A"}}}
+    b = {"items": {"I1": {"DataType": "partialDate", "Length": None}, "I2": {"DataType": "float", "Length": "4"},
+                   "I3": {"DataType": "text", "Length": "5"}}, "codelists": {"CL.X": {"B": "B"}}}
+    m = bo.merge_metadata([a, b])
+    assert m["items"]["I1"] == {"DataType": "partialDate", "Length": None}
+    assert m["items"]["I2"] == {"DataType": "float", "Length": "4"}
+    assert m["items"]["I3"]["Length"] == "5" and m["codelists"]["CL.X"] == {"A": "A", "B": "B"}
+    with pytest.raises(bo.BuildError, match="decode one coded value"):
+        bo.merge_metadata([a, {"items": {}, "codelists": {"CL.X": {"A": "other"}}}])
+
+
+def test_study_build_spans_pools(tmp_path: Path) -> None:
+    ref = _pool(tmp_path / "reference")
+    test = ref / "test80" / "sdtm"
+    test.mkdir(parents=True)
+    for p in (ref / "pool80" / "sdtm").glob("*.parquet"):
+        df = pl.read_parquet(p)
+        if p.stem == "dm":  # a value only the test pool has reaches the shared codelist
+            df = df.with_columns(pl.lit("ASIAN").alias("RACE"), pl.lit("NOT REPORTED").alias("ETHNIC"))
+        df.write_parquet(test / p.name)
+    s = bo.build(ref)
+    assert s["other_pools"]["test80"]["lossless_ok"] and s["other_pools"]["test80"]["subjects"] == 2
+    meta = json.loads((ref / "odm" / "metadata-study.json").read_text(encoding="utf-8"))
+    assert "NOT REPORTED" in meta["codelists"]["CL.ETHNIC"]
+    assert b"NOT REPORTED" in (ref / "inputs" / "odm" / "snapshot.xml").read_bytes()  # dev CRF shows the study codelist
+
+
+def test_pools_must_share_the_schedule(tmp_path: Path) -> None:
+    ref = _pool(tmp_path / "reference")
+    test = ref / "test80" / "sdtm"
+    test.mkdir(parents=True)
+    for p in (ref / "pool80" / "sdtm").glob("*.parquet"):
+        df = pl.read_parquet(p)
+        if p.stem == "sv":
+            df = df.filter(pl.col("VISIT") != "BASELINE")
+        if p.stem in ("ex", "vs"):
+            df = df.head(0)
+        df.write_parquet(test / p.name)
+    with pytest.raises(bo.BuildError, match="disagree on the scheduled visits"):
+        bo.build(ref)
+

@@ -137,3 +137,20 @@ def test_empty_pool_datasets_are_omitted(ref: Path) -> None:
     assert m["pool_omitted_empty"] == ["suppds"]
     assert not (ref / "pool80" / "sdtm" / "suppds.parquet").exists()
     assert (ref / "adapted" / "sdtm" / "suppds.parquet").exists()  # still in the full adapted set
+
+
+def test_test_pool_is_disjoint_and_stratified(ref: Path) -> None:
+    """P3 U2: the test pool excludes the dev pool and keeps every stratum it can."""
+    dm = pq.read_table(ref / "full" / "sdtm" / "dm.parquet")
+    dev, _ = ar.draw_pool(dm, size=20)
+    test, info = ar.draw_pool(dm, ar.TEST_SEED, 20, frozenset(dev))
+    assert len(test) == 20 and not set(test) & set(dev)
+    assert sum(s["available"] for s in info["strata"]) == 50 - 20
+    assert ar.draw_pool(dm, ar.TEST_SEED, 20, frozenset(dev))[0] == test
+
+
+def test_run_writes_both_pools(ref: Path, manifest: dict) -> None:
+    t = json.loads((ref / "test80" / "MANIFEST.json").read_text(encoding="utf-8"))
+    assert t["pool"]["seed"] == ar.TEST_SEED
+    assert not set(t["pool"]["subjects"]) & set(manifest["pool"]["subjects"])
+    assert "subjects" not in json.dumps(ar.summary(manifest)["test_pool"])
