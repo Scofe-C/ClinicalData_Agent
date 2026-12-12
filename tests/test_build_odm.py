@@ -1,0 +1,173 @@
+"""Tests for datagen.build_odm on a synthetic pool (never the real reference)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import polars as pl
+import pytest
+import yamaa
+from lxml import etree
+
+from datagen import build_odm as bo
+
+NS = {"o": bo.ODM_NS}
+
+
+def _pool(root: Path) -> Path:
+    d = root / "pool80" / "sdtm"
+    d.mkdir(parents=True)
+    frames = {
+        "dm": pl.DataFrame({
+            "USUBJID": ["01-701-001", "01-701-002"], "SITEID": ["701", "701"], "SUBJID": ["001", "002"],
+            "BRTHDTC": ["1950-12-26", "1960-01-01"], "AGE": [63.0, 54.0], "SEX": ["F", "M"],
+            "RACE": ["WHITE", "WHITE"], "ETHNIC": ["NOT HISPANIC OR LATINO"] * 2, "COUNTRY": ["USA"] * 2,
+            "DMDTC": ["2013-12-26", "2013-12-20"], "DTHDTC": [None, None],
+            "ARMCD": ["Pbo", None], "ARM": ["Placebo", None]}),  # 002 is a screen failure
+        "ae": pl.DataFrame({
+            "USUBJID": ["01-701-001", "01-701-001"], "AESEQ": [2.0, 1.0], "AESPID": ["E02", "E01"],
+            "AETERM": ["NAUSEA", "HEADACHE"], "AEDECOD": ["Nausea", "Headache"], "AESEV": ["MILD", "MODERATE"],
+            "AESTDTC": ["2014-01", "2014-01-03"], "AEENDTC": [None, "2014-01-05"], "AESER": ["N", "N"]}),
+        "sv": pl.DataFrame({
+            "USUBJID": ["01-701-001", "01-701-001", "01-701-001", "01-701-002"],
+            "VISITNUM": [1.0, 3.0, 3.1, 1.0], "VISIT": ["SCREENING 1", "BASELINE", "UNSCHEDULED 3.1", "SCREENING 1"],
+            "SVSTDTC": ["2013-12-26", "2014-01-02", "2014-01-20", "2013-12-20"]}),
+        "ex": pl.DataFrame({"USUBJID": ["01-701-001"], "VISITNUM": [3.0], "EXDOSE": [0.0],
+                            "EXSTDTC": ["2014-01-02"], "EXENDTC": ["2014-01-16"]}),
+        "ds": pl.DataFrame({"USUBJID": ["01-701-002", "01-701-002"], "VISITNUM": [1.0, 1.0], "DSSEQ": [1, 2],
+                            "DSCAT": ["DISPOSITION EVENT", "OTHER EVENT"], "DSTERM": ["SCREEN FAILURE", "X"],
+                            "DSDECOD": ["SCREEN FAILURE", "X"], "DSSTDTC": ["2013-12-21", "2013-12-21"]}),
+        "vs": pl.DataFrame({
+            "USUBJID": ["01-701-001"] * 5, "VISITNUM": [3.0] * 5,
+            "VSTESTCD": ["SYSBP", "DIABP", "SYSBP", "TEMP", "HEIGHT"],
+            "VSTPTNUM": [815.0, 815.0, 816.0, None, None],
+            "VSTPT": ["AFTER LYING DOWN FOR 5 MINUTES"] * 2 + ["AFTER STANDING FOR 1 MINUTE", None, None],
+            "VSPOS": ["SUPINE", "SUPINE", "STANDING", None, None],
+            "VSORRES": ["120", "80", "118", "98.6", "68"], "VSORRESU": ["mmHg", "mmHg", "mmHg", "F", "IN"],
+            "VSLOC": [None, None, None, "ORAL CAVITY", None],
+            "VSDTC": ["2014-01-02"] * 5}),
+    }
+    design = bo.yaml.safe_load(bo.DESIGN.read_text(encoding="utf-8"))
+    needed: dict[str, set[str]] = {}
+    for f in design["forms"]:
+        specs = f.get("items", []) + f.get("group_items", []) + f.get("test_items", [])
+        needed.setdefault(f["domain"], set()).update(
+            v for i in specs for v in (i["var"], i.get("decode_var")) if v)
+    for name, df in frames.items():  # designed columns not set above exist but are empty
+        missing = sorted(needed.get(name, set()) - set(df.columns))
+        df.with_columns([pl.lit(None, dtype=pl.String).alias(c) for c in missing]).write_parquet(d / f"{name}.parquet")
+    return root
+
+
+@pytest.fixture
+def built(tmp_path: Path) -> tuple[Path, dict]:
+    ref = _pool(tmp_path / "reference")
+    return ref, bo.build(ref)
+
+
+def _xml(ref: Path) -> etree._ElementTree:
+    return etree.parse(str(ref / "inputs" / "odm" / "clean.xml"))
+
+
+def test_lossless_and_complete(built) -> None:
+    ref, s = built
+    assert s["lossless"]["ok"], s["lossless"]
+    assert s["lossless"]["unclaimed_odm_items"] == 0 and s["lossless"]["uncovered_variables"] == []
+    assert s["subjects"] == 2
+
+
+def test_deterministic_bytes(built, tmp_path: Path) -> None:
+    ref, s = built
+    again = bo.build(ref)
+    assert again["xml_sha256"] == s["xml_sha256"]
+
+
+def test_snapshot_only_no_remove(built) -> None:
+    ref, _ = built
+    x = _xml(ref)
+    assert x.getroot().get("FileType") == "Snapshot"
+    assert not x.xpath("//o:*[@TransactionType]", namespaces=NS)
+
+
+def test_ae_log_in_entry_order(built) -> None:
+    ref, _ = built
+    t = yamaa.read_odm(str(ref / "inputs/odm/clean.xml")).to_pylist()
+    ae = {(r["ItemGroupRepeatKey"], r["ItemOID"]): r["Value"] for r in t if r["ItemGroupOID"] == "IG.AE"}
+    assert ae[("1", "IT.AE.AETERM")] == "HEADACHE" and ae[("2", "IT.AE.AETERM")] == "NAUSEA"  # AESEQ order
+    assert ae[("2", "IT.AE.AESTDTC")] == "2014-01"  # partial date kept
+    assert ("2", "IT.AE.AEENDTC") not in ae  # missing -> no ItemData
+
+
+def test_events_unscheduled_and_screen_failure(built) -> None:
+    ref, s = built
+    x = _xml(ref)
+    assert [e.get("OID") for e in x.xpath("//o:StudyEventDef", namespaces=NS)] == \
+        ["SE.COMMON", "SE.V1", "SE.V3", "SE.UNSCHED"]
+    un = x.xpath("//o:SubjectData[@SubjectKey='701-001']/o:StudyEventData[@StudyEventOID='SE.UNSCHED']",
+                 namespaces=NS)
+    assert [e.get("StudyEventRepeatKey") for e in un] == ["1"]
+    sf_forms = x.xpath("//o:SubjectData[@SubjectKey='701-002']//o:FormData/@FormOID", namespaces=NS)
+    assert "F.RAND" not in sf_forms and "F.DS" in sf_forms  # no randomization for the screen failure
+
+
+def test_vs_is_horizontal_with_group_items(built) -> None:
+    ref, _ = built
+    t = [r for r in yamaa.read_odm(str(ref / "inputs/odm/clean.xml")).to_pylist() if r["FormOID"] == "F.VS"]
+    tpt = {(r["ItemGroupRepeatKey"], r["ItemOID"]): r["Value"] for r in t if r["ItemGroupOID"] == "IG.VS_TPT"}
+    assert tpt[("1", "IT.VS.SYSBP.ORRES")] == "120" and tpt[("1", "IT.VS.DIABP.ORRES")] == "80"
+    assert tpt[("1", "IT.VS.VSPOS")] == "SUPINE" and tpt[("2", "IT.VS.VSPOS")] == "STANDING"
+    assert ("2", "IT.VS.DIABP.ORRES") not in tpt
+    gen = {r["ItemOID"]: r["Value"] for r in t if r["ItemGroupOID"] == "IG.VS_GEN"}
+    assert gen["IT.VS.TEMP.ORRES"] == "98.6" and gen["IT.VS.TEMP.LOC"] == "ORAL CAVITY"
+    assert "IT.VS.VSTPT" not in gen  # only_group: IG.VS_TPT
+
+
+def test_metadata_types_and_codelists(built) -> None:
+    ref, _ = built
+    x = _xml(ref)
+    dtype = {i.get("OID"): i.get("DataType") for i in x.xpath("//o:ItemDef", namespaces=NS)}
+    assert dtype["IT.AE.AESTDTC"] == "partialDate" and dtype["IT.DM.BRTHDTC"] == "date"
+    assert dtype["IT.DM.AGE"] == "integer" and dtype["IT.EX.EXDOSE"] == "integer"
+    assert dtype["IT.VS.TEMP.ORRES"] == "text"  # collected text stays text
+    arm = x.xpath("//o:CodeList[@OID='CL.ARM']/o:CodeListItem", namespaces=NS)
+    assert [(c.get("CodedValue"), c.xpath("string(o:Decode/o:TranslatedText)", namespaces=NS)) for c in arm] == \
+        [("Pbo", "Placebo")]
+
+
+def test_provenance_is_judge_side(built) -> None:
+    ref, _ = built
+    prov = json.loads((ref / "odm" / "provenance-clean.json").read_text(encoding="utf-8"))
+    assert {"dataset", "row", "var", "item"} <= set(prov[0])
+    assert not (ref / "inputs" / "odm" / "provenance-clean.json").exists()
+
+
+def test_group_item_must_be_constant(tmp_path: Path) -> None:
+    ref = _pool(tmp_path / "reference")
+    vs = pl.read_parquet(ref / "pool80/sdtm/vs.parquet").with_columns(
+        pl.when(pl.col("VSTESTCD") == "DIABP").then(pl.lit("STANDING")).otherwise(pl.col("VSPOS")).alias("VSPOS"))
+    vs.write_parquet(ref / "pool80/sdtm/vs.parquet")
+    with pytest.raises(bo.BuildError, match="varies within a group"):
+        bo.build(ref)
+
+
+def test_unknown_test_code_is_refused(tmp_path: Path) -> None:
+    ref = _pool(tmp_path / "reference")
+    vs = pl.read_parquet(ref / "pool80/sdtm/vs.parquet").with_columns(
+        pl.when(pl.col("VSTESTCD") == "HEIGHT").then(pl.lit("BMI")).otherwise(pl.col("VSTESTCD")).alias("VSTESTCD"))
+    vs.write_parquet(ref / "pool80/sdtm/vs.parquet")
+    with pytest.raises(bo.BuildError, match="tests missing from the design"):
+        bo.build(ref)
+
+
+def test_value_formatting_is_exact() -> None:
+    assert bo.fmt(63.0) == "63" and bo.fmt(0.1 + 0.2) == "0.30000000000000004"
+    assert bo.fmt(None) is None and bo.fmt("") is None and bo.fmt(" x") == " x"
+
+
+
+def test_design_variable_missing_from_pool_is_refused(tmp_path: Path) -> None:
+    ref = _pool(tmp_path / "reference")
+    pl.read_parquet(ref / "pool80/sdtm/ex.parquet").drop("EXDOSE").write_parquet(ref / "pool80/sdtm/ex.parquet")
+    with pytest.raises(bo.BuildError, match="EXDOSE is not in sdtm/ex"):
+        bo.build(ref)

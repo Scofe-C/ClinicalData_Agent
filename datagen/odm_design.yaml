@@ -1,0 +1,130 @@
+# ODM design for the clean study (P2). JUDGE-SIDE: this file is the answer key
+# (CRF item -> SDTM variable). It is never copied into an agent run.
+#
+# Only variables classed COLLECTED, CODED or CRF-ASSIGNED in docs/experiment/reference-variable-audit.md
+# appear here. Derived variables (USUBJID, --SEQ, --DY, RF*DTC, VISITNUM of unscheduled visits, ...)
+# are left to stage 1. Missing values produce no ItemData.
+version: 1
+study:
+  oid: STUDY.CDISCPILOT01
+  name: CDISCPILOT01
+  description: Clean ODM regenerated from the P1 reference pool
+  protocol: CDISCPILOT01
+  file_oid: ODM.CLEAN.POOL80
+  creation: "2026-12-11T00:00:00"
+  mdv_oid: MDV.1
+  mdv_name: Clean v1
+
+# SubjectKey = SITEID + "-" + SUBJID (as an EDC screening number would read).
+subject_key: [SITEID, SUBJID]
+
+events:
+  common: {oid: SE.COMMON, name: COMMON}            # DM, randomization, AE log
+  unscheduled: {oid: SE.UNSCHED, name: UNSCHEDULED, visit_prefix: "UNSCHEDULED"}
+  # every other distinct (VISITNUM, VISIT) in SV becomes a scheduled event SE.V<visitnum>
+
+forms:
+  - oid: F.DM
+    name: Demographics
+    domain: dm
+    layout: subject            # one item group per subject, in SE.COMMON
+    group: {oid: IG.DM, name: Demographics}
+    items:
+      - {oid: IT.DM.SITEID, var: SITEID, question: Site number}
+      - {oid: IT.DM.BRTHDTC, var: BRTHDTC, question: Date of birth}
+      - {oid: IT.DM.AGE, var: AGE, question: Age (years)}
+      - {oid: IT.DM.SEX, var: SEX, question: Sex, codelist: CL.SEX}
+      - {oid: IT.DM.RACE, var: RACE, question: Race, codelist: CL.RACE}
+      - {oid: IT.DM.ETHNIC, var: ETHNIC, question: Ethnicity, codelist: CL.ETHNIC}
+      - {oid: IT.DM.COUNTRY, var: COUNTRY, question: Country, codelist: CL.COUNTRY}
+      - {oid: IT.DM.DMDTC, var: DMDTC, question: Date demographics collected}
+      - {oid: IT.DM.DTHDTC, var: DTHDTC, question: Date of death}
+  - oid: F.RAND
+    name: Randomization
+    domain: dm
+    layout: subject
+    group: {oid: IG.RAND, name: Randomization}
+    items:
+      - {oid: IT.RAND.ARMCD, var: ARMCD, question: Randomized treatment group, codelist: CL.ARM, decode_var: ARM}
+  - oid: F.AE
+    name: Adverse Events
+    domain: ae
+    layout: log                # repeating item group in SE.COMMON, repeat key = entry order
+    order_by: [AESEQ]
+    group: {oid: IG.AE, name: Adverse event log}
+    items:
+      - {oid: IT.AE.AESPID, var: AESPID, question: AE line identifier}
+      - {oid: IT.AE.AETERM, var: AETERM, question: Adverse event (verbatim)}
+      - {oid: IT.AE.AELLT, var: AELLT, question: "MedDRA lowest level term (coding)"}
+      - {oid: IT.AE.AEDECOD, var: AEDECOD, question: "MedDRA preferred term (coding)"}
+      - {oid: IT.AE.AEHLT, var: AEHLT, question: "MedDRA high level term (coding)"}
+      - {oid: IT.AE.AEHLGT, var: AEHLGT, question: "MedDRA high level group term (coding)"}
+      - {oid: IT.AE.AEBODSYS, var: AEBODSYS, question: "Body system or organ class (coding)"}
+      - {oid: IT.AE.AESOC, var: AESOC, question: "MedDRA primary system organ class (coding)"}
+      - {oid: IT.AE.AESEV, var: AESEV, question: Severity, codelist: CL.AESEV}
+      - {oid: IT.AE.AESER, var: AESER, question: Serious, codelist: CL.NY}
+      - {oid: IT.AE.AEREL, var: AEREL, question: Relationship to study drug, codelist: CL.AEREL}
+      - {oid: IT.AE.AEOUT, var: AEOUT, question: Outcome, codelist: CL.AEOUT}
+      - {oid: IT.AE.AESCAN, var: AESCAN, question: Involves cancer, codelist: CL.NY}
+      - {oid: IT.AE.AESCONG, var: AESCONG, question: Congenital anomaly or birth defect, codelist: CL.NY}
+      - {oid: IT.AE.AESDISAB, var: AESDISAB, question: Persistent or significant disability, codelist: CL.NY}
+      - {oid: IT.AE.AESDTH, var: AESDTH, question: Results in death, codelist: CL.NY}
+      - {oid: IT.AE.AESHOSP, var: AESHOSP, question: Requires or prolongs hospitalization, codelist: CL.NY}
+      - {oid: IT.AE.AESLIFE, var: AESLIFE, question: Life threatening, codelist: CL.NY}
+      - {oid: IT.AE.AESOD, var: AESOD, question: Occurred with overdose, codelist: CL.NY}
+      - {oid: IT.AE.AESTDTC, var: AESTDTC, question: Start date}
+      - {oid: IT.AE.AEENDTC, var: AEENDTC, question: End date}
+      - {oid: IT.AE.AEDTC, var: AEDTC, question: Date AE recorded}
+  - oid: F.VISIT
+    name: Visit
+    domain: sv
+    layout: visit              # one item group per visit event (scheduled and unscheduled)
+    group: {oid: IG.VISIT, name: Visit date}
+    items:
+      - {oid: IT.VISIT.SVSTDTC, var: SVSTDTC, question: Visit date}
+  - oid: F.EX
+    name: Study Drug Administration
+    domain: ex
+    layout: visit
+    group: {oid: IG.EX, name: Dosing}
+    items:
+      - {oid: IT.EX.EXDOSE, var: EXDOSE, question: Dose administered (mg)}
+      - {oid: IT.EX.EXSTDTC, var: EXSTDTC, question: Start date of dosing period}
+      - {oid: IT.EX.EXENDTC, var: EXENDTC, question: End date of dosing period}
+  - oid: F.DS
+    name: Disposition
+    domain: ds
+    layout: visit_log          # repeating item group within the visit event, repeat key = DSSEQ order
+    order_by: [DSSEQ]
+    group: {oid: IG.DS, name: Disposition events}
+    items:
+      - {oid: IT.DS.DSCAT, var: DSCAT, question: Category of disposition event, codelist: CL.DSCAT}
+      - {oid: IT.DS.DSSPID, var: DSSPID, question: Disposition line identifier}
+      - {oid: IT.DS.DSTERM, var: DSTERM, question: Disposition event (verbatim)}
+      - {oid: IT.DS.DSDECOD, var: DSDECOD, question: Standardized disposition term, codelist: CL.DSDECOD}
+      - {oid: IT.DS.DSDTC, var: DSDTC, question: Date and time recorded}
+      - {oid: IT.DS.DSSTDTC, var: DSSTDTC, question: Date of disposition event}
+  - oid: F.VS
+    name: Vital Signs
+    domain: vs
+    layout: horizontal         # SDTM records pivoted: one item group per (visit, timepoint), one item per test
+    group_keys: [VSTPTNUM]     # within the visit; null VSTPTNUM = measurements without a timepoint
+    groups:
+      - {oid: IG.VS_TPT, name: Blood pressure and pulse by timepoint, when_group_key: present, repeating: true}
+      - {oid: IG.VS_GEN, name: Height weight temperature, when_group_key: absent, repeating: false}
+    group_items:               # constant within a group (verified by the generator)
+      - {oid: IT.VS.VSTPT, var: VSTPT, question: Timepoint, codelist: CL.VSTPT, only_group: IG.VS_TPT}
+      - {oid: IT.VS.VSPOS, var: VSPOS, question: Position of subject, codelist: CL.VSPOS, only_group: IG.VS_TPT}
+      - {oid: IT.VS.VSDTC, var: VSDTC, question: Date of measurements}
+    test_var: VSTESTCD
+    test_items:                # one item per test and column
+      - {suffix: ORRES, var: VSORRES, question: "{test} result"}
+      - {suffix: ORRESU, var: VSORRESU, question: "{test} unit", codelist: CL.VSORRESU}
+      - {suffix: LOC, var: VSLOC, question: "{test} location", codelist: CL.VSLOC}
+    tests:
+      - {code: SYSBP, label: Systolic blood pressure, group: IG.VS_TPT}
+      - {code: DIABP, label: Diastolic blood pressure, group: IG.VS_TPT}
+      - {code: PULSE, label: Pulse rate, group: IG.VS_TPT}
+      - {code: HEIGHT, label: Height, group: IG.VS_GEN}
+      - {code: WEIGHT, label: Weight, group: IG.VS_GEN}
+      - {code: TEMP, label: Temperature, group: IG.VS_GEN}
