@@ -8,7 +8,6 @@ in the same stream-json shape, so the audit and the run record treat both alike.
 from __future__ import annotations
 
 import json
-import re
 import shutil
 import subprocess
 import time
@@ -16,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from runner import sandbox
+from runner import audit, sandbox
 
 
 @dataclass
@@ -37,7 +36,7 @@ class ClaudeCLIAgent:
     def cleanup(self, box: Path) -> int:
         """Delete what Claude Code kept for this box (session transcripts hold study data). The directory name
         encodes the box path, which is unique per run, so nothing else is touched. Returns the files removed."""
-        d = Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(box.resolve()))
+        d = audit.harness_dir(box)
         if not d.is_dir():
             return 0
         n = sum(1 for p in d.rglob("*") if p.is_file())

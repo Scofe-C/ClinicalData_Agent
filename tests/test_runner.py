@@ -271,6 +271,13 @@ def test_incomplete_values_invalidate(good_record: dict[str, Any], path: tuple[s
     assert loop.validate(bad)
 
 
+def test_transcript_findings_invalidate(good_record: dict[str, Any]) -> None:
+    assert good_record["transcript_audit"]["findings"] == [] and good_record["valid"]
+    bad = copy.deepcopy(good_record)
+    bad["transcript_audit"]["findings"] = [{"tool": "Read", "id": "t1", "why": ["path outside the box"]}]
+    assert any("transcript audit: 1 finding" in r for r in loop.validate(bad))
+
+
 def test_session_without_result_invalidates(good_record: dict[str, Any]) -> None:
     bad = copy.deepcopy(good_record)
     bad["rounds"][0]["sessions"][0]["has_result"] = False
@@ -351,6 +358,29 @@ def test_trajectory_steps() -> None:
     assert sm["returned_chars_by_phase"]["read-schema"] == 100 and sm["engine_calls"] == 1
     md = trajectory.markdown("t", st)
     assert "SECRET" not in md and "| 2 | engine | Bash |" in md
+
+
+def test_engine_issue_codes_carry_no_values() -> None:
+    from runner import trajectory
+
+    result = "Exit code 1\nINFO tools.engine: run: failed (exit 1)\r\n" + json.dumps({"status": "failed", "issues": [
+        {"rule": "NAME-3", "condition": "unknown_field", "message": "DM.NOPE", "context": {"value": "01-701-1015"}},
+        {"rule": "CT-7", "condition": "value not in codelist: mild ", "context": {}},
+        {"rule": "01-701-1015", "condition": "x"},
+        {"rule": "NAME-3", "condition": "unknown_field"}]})
+    events = [
+        {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "a", "name": "Bash", "input": {"command": "ctool engine run specs/dm.yaml"}},
+            {"type": "tool_use", "id": "b", "name": "Bash", "input": {"command": "ctool profile inputs/odm/snapshot.xml"}}]}},
+        {"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "a", "content": [{"type": "text", "text": result}], "is_error": True},
+            {"type": "tool_result", "tool_use_id": "b", "content": result}]}},
+    ]
+    st = trajectory.steps("\n".join(json.dumps(e) for e in events))
+    sm = trajectory.summary(st)
+    assert sm["engine_issue_codes"] == {"NAME-3:unknown_field": 2, "CT-7": 1}
+    md = trajectory.markdown("t", st)
+    assert "01-701-1015" not in md and "mild" not in md and "NAME-3:unknown_field" in md
 
 
 def test_schema_tool_in_the_box(ref: Path, tmp_path: Path) -> None:

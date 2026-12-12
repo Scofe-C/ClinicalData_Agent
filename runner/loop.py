@@ -157,7 +157,8 @@ def _session(turn_text: str, box: Path) -> dict[str, Any]:
     s = audit.scan_transcript(turn_text, box)
     return {k: s[k] for k in ("tool_calls", "tools", "models", "tokens", "cost_usd", "turns", "is_error", "has_result",
                               "ended", "terminal_reason")} | {
-        "permission_denials": len(s["permission_denials"]), "findings": len(s["findings"])}
+        "permission_denials": len(s["permission_denials"]), "findings": len(s["findings"]),
+        "harness_reads": len(s["harness_reads"])}
 
 
 # --------------------------------------------------------------------------- the run
@@ -306,7 +307,8 @@ def run(cfg: RunConfig, agent: Any, ref: Path, *, runs_root: Path | None = None,
         "tool_log": {"calls": len(log), "by_caller": {c: sum(e["caller"] == c for e in log) for c in ("agent", "runner")},
                      "refused": [e.get("refused") for e in log if e.get("refused")],
                      "guard_blocked": sorted({g for e in log for g in e.get("guard_blocked", [])})},
-        "transcript_audit": {"findings": ta["findings"], "permission_denials": ta["permission_denials"]},
+        "transcript_audit": {"findings": ta["findings"], "permission_denials": ta["permission_denials"],
+                             "harness_reads": ta["harness_reads"]},
         "rounds": rounds, "result": {"datasets": results,
                                      "sessions_out_of_budget": sum(s.get("ended") == "error_max_budget_usd"
                                                                    for r in rounds for s in r["sessions"])},
@@ -362,4 +364,7 @@ def validate(record: dict[str, Any]) -> list[str]:
         for s in r.get("sessions", []):
             if not s.get("has_result"):
                 reasons.append(f"{r['dataset']} R{r['round']}: an agent session ended without a result event")
+    findings = (record.get("transcript_audit") or {}).get("findings") or []
+    if findings:   # a tool call aimed outside the box or at judge-side names: the judge reviews it before the run counts
+        reasons.append(f"transcript audit: {len(findings)} finding(s) for judge review")
     return reasons

@@ -275,3 +275,26 @@ def test_transcript_scan_and_scrub(box: sandbox.Box) -> None:
     clean = audit.scrub_transcript("\n".join(lines), box.box)
     assert "someone@example.org" not in clean and "<email>" in clean
     assert str(box.box.resolve()).replace("\\", "/") not in clean.replace("\\\\", "/")
+
+
+def test_own_tool_results_are_harness_reads_not_findings(box: sandbox.Box, tmp_path: Path) -> None:
+    """Claude Code saves a large tool output under ~/.claude/projects/<box>/<session>/tool-results and the agent
+    reads it back: recorded as a harness read. Another session's or another box's directory stays a finding."""
+    home = tmp_path / "claude-home"
+    own = audit.harness_dir(box.box, home) / "0b1c2d3e-aaaa-bbbb" / "tool-results" / "b4vwdpw"
+    other_session = audit.harness_dir(box.box, home) / "99999999-cccc" / "tool-results" / "x"
+    other_box = home / "projects" / "C--other-box" / "0b1c2d3e-aaaa-bbbb" / "tool-results" / "x"
+    climbing = str(own.parent) + "/../../../secret"
+    lines = [_event("system", subtype="init", session_id="0b1c2d3e-aaaa-bbbb")] + [
+        _event("assistant", message={"content": [{"type": "tool_use", "id": f"t{i}", "name": tool, "input": inp}]})
+        for i, (tool, inp) in enumerate([
+            ("Read", {"file_path": str(own)}),
+            ("Grep", {"path": str(own).replace("/", "\\"), "pattern": '"form": "F.DM"'}),
+            ("Read", {"file_path": str(other_session)}),
+            ("Read", {"file_path": str(other_box)}),
+            ("Read", {"file_path": climbing}),
+            ("Write", {"file_path": str(own), "content": "x"}),
+        ])]
+    s = audit.scan_transcript("\n".join(lines), box.box, claude_home=home)
+    assert [h["id"] for h in s["harness_reads"]] == ["t0", "t1"]
+    assert [f["id"] for f in s["findings"]] == ["t2", "t3", "t4", "t5"]
