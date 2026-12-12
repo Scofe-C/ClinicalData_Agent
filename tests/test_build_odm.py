@@ -54,6 +54,8 @@ def _pool(root: Path) -> Path:
         specs = f.get("items", []) + f.get("group_items", []) + f.get("test_items", [])
         needed.setdefault(f["domain"], set()).update(
             v for i in specs for v in (i["var"], i.get("decode_var")) if v)
+    derived = {c for src in design.get("crf_sources", []) for c in (src.get("columns") or [src.get("column")])}
+    needed = {k: v - derived for k, v in needed.items()}  # CRF-only fields are derived by crf_sources
     for name, df in frames.items():  # designed columns not set above exist but are empty
         missing = sorted(needed.get(name, set()) - set(df.columns))
         df.with_columns([pl.lit(None, dtype=pl.String).alias(c) for c in missing]).write_parquet(d / f"{name}.parquet")
@@ -197,3 +199,60 @@ def test_itemdef_order_follows_the_design(built) -> None:
     design = bo.yaml.safe_load(bo.DESIGN.read_text(encoding="utf-8"))
     order = [o for o in bo.design_item_order(design) if o in got]
     assert got == order
+
+
+# ---------------------------------------------------------------- study design v2 (P3 U1)
+def test_crf_sources_derive_clean_values(built) -> None:
+    ref, _ = built
+    t = yamaa.read_odm(str(ref / "inputs/odm/snapshot.xml")).to_pylist()
+    v = {(r["SubjectKey"], r["ItemOID"]): r["Value"] for r in t}
+    assert v[("701-001", "IT.ELIG.SEX")] == "F" and v[("701-002", "IT.ELIG.SEX")] == "M"  # copy of SEX
+    assert v[("701-001", "IT.DM.FSTDOSDTC")] == "2014-01-02"  # earliest EXSTDTC
+    assert ("701-002", "IT.DM.FSTDOSDTC") not in v  # screen failure: never dosed
+    assert v[("701-001", "IT.DM.RACE_WHITE")] == "Y" and ("701-001", "IT.DM.RACE_ASIAN") not in v
+    assert not any(r["ItemOID"] == "IT.DM.RACE" for r in t)  # race is collected only as check-boxes
+
+
+def test_designed_fields_exist_even_when_never_filled(built) -> None:
+    ref, _ = built
+    x = _xml(ref)
+    defs = {i.get("OID"): i for i in x.xpath("//o:ItemDef", namespaces=NS)}
+    refs = set(x.xpath("//o:ItemGroupDef[@OID='IG.DM']/o:ItemRef/@ItemOID", namespaces=NS))
+    for oid in ("IT.DM.RACE_ASIAN", "IT.DM.RACE_NHPI", "IT.DM.DTHDTC"):  # nobody ticked / no deaths
+        assert oid in defs and oid in refs
+    assert defs["IT.DM.DTHDTC"].get("DataType") == "date"
+    assert defs["IT.DM.RACE_WHITE"].get("Name") == "RACE_WHITE"  # ItemDef name, not the internal column
+
+
+def test_crf_source_errors(tmp_path: Path) -> None:
+    design = bo.yaml.safe_load(bo.DESIGN.read_text(encoding="utf-8"))
+    dm = pl.DataFrame({"USUBJID": ["A"], "SEX": ["F"], "RACE": ["OTHER"]})
+    with pytest.raises(bo.BuildError, match="without a check-box"):
+        bo.crf_sources({"dm": dm}, design)
+    with pytest.raises(bo.BuildError, match="already has"):
+        bo.crf_sources({"dm": dm.with_columns(pl.lit("F").alias("CRF_ELIGSEX"))}, design)
+
+
+def test_frozen_metadata_hides_injected_values(tmp_path: Path) -> None:
+    """A trap variant rendered with the clean metadata keeps the clean MetaDataVersion byte for byte."""
+    ref = _pool(tmp_path / "reference")
+    design = bo.yaml.safe_load(bo.DESIGN.read_text(encoding="utf-8"))
+    clean = bo.make_plan(bo.crf_sources(bo.load_pool(ref / "pool80" / "sdtm"), design), design)
+    frozen = bo.metadata_of(clean)
+    sdtm = bo.load_pool(ref / "pool80" / "sdtm")
+    sdtm["ae"] = sdtm["ae"].with_columns(pl.when(pl.col("AESEV") == "MILD").then(pl.lit("mild  "))
+                                         .otherwise(pl.col("AESEV")).alias("AESEV"))
+    trapped = bo.make_plan(bo.crf_sources(sdtm, design), design)
+
+    def mdv(xml: bytes) -> bytes:
+        return etree.tostring(etree.fromstring(xml).find(".//o:MetaDataVersion", NS))
+
+    assert mdv(bo.render(trapped, design, frozen)) == mdv(bo.render(clean, design))
+    assert mdv(bo.render(trapped, design)) != mdv(bo.render(clean, design))  # unfrozen would leak
+    assert b'Value="mild  "' in bo.render(trapped, design, frozen)  # the data still carries the trap
+
+
+def test_frozen_metadata_is_judge_side(built) -> None:
+    ref, _ = built
+    assert (ref / "odm" / "metadata-clean.json").is_file()
+    assert not list((ref / "inputs").rglob("metadata*"))

@@ -86,6 +86,7 @@ class ItemSpec:
     question: str
     codelist: str | None = None
     decode_var: str | None = None
+    name: str | None = None                        # ItemDef Name (defaults to var)
 
 
 @dataclass
@@ -109,6 +110,44 @@ class Plan:
     decodes: dict[str, dict[str, str]]                # codelist -> coded -> decode
     numeric_items: set[str]
     coverage: set[tuple[str, int, str]]               # (dataset, row, var) cells that must reach the ODM
+
+
+def crf_sources(sdtm: dict[str, pl.DataFrame], design: dict[str, Any]) -> dict[str, pl.DataFrame]:
+    """Add CRF fields that SDTM does not carry, with clean values derived from collected data (P3 U1).
+
+    copy:       the field repeats another collected field (e.g. sex recorded again at eligibility)
+    min_of:     earliest value of another dataset's column per subject (e.g. first dose date on DM)
+    checkboxes: one Y/missing box per value of a collected field (e.g. race check-boxes)
+    """
+    out = dict(sdtm)
+    for src in design.get("crf_sources", []):
+        ds = src["dataset"]
+        if ds not in out:
+            continue
+        df = out[ds]
+        cols = list(src["columns"]) if "checkboxes" in src else [src["column"]]
+        if set(cols) & set(df.columns):
+            raise BuildError(f"crf_sources: {ds} already has {sorted(set(cols) & set(df.columns))}")
+        if "copy" in src:
+            df = df.with_columns(pl.col(src["copy"]).alias(src["column"]))
+        elif "min_of" in src:
+            m = src["min_of"]
+            if m["dataset"] in out:
+                agg = out[m["dataset"]].group_by("USUBJID").agg(pl.col(m["column"]).drop_nulls().min().alias(src["column"]))
+                df = df.join(agg, on="USUBJID", how="left")
+            else:
+                df = df.with_columns(pl.lit(None, dtype=pl.String).alias(src["column"]))
+        elif "checkboxes" in src:
+            field, boxes = src["checkboxes"], src["columns"]
+            unknown = set(df[field].drop_nulls().unique().to_list()) - set(boxes.values())
+            if unknown:
+                raise BuildError(f"crf_sources: {ds}.{field} has values without a check-box")
+            df = df.with_columns([pl.when(pl.col(field) == v).then(pl.lit("Y")).otherwise(None).alias(c)
+                                  for c, v in boxes.items()])
+        else:
+            raise BuildError(f"crf_sources: unknown kind in {src}")
+        out[ds] = df
+    return out
 
 
 def _rows(df: pl.DataFrame) -> list[dict[str, Any]]:
@@ -163,7 +202,7 @@ def make_plan(sdtm: dict[str, pl.DataFrame], design: dict[str, Any]) -> Plan:
 
     def register(spec: dict[str, Any], dataset: str, oid: str | None = None, question: str | None = None) -> ItemSpec:
         it = ItemSpec(oid or spec["oid"], spec["var"], question or spec["question"], spec.get("codelist"),
-                      spec.get("decode_var"))
+                      spec.get("decode_var"), spec.get("name"))
         df = sdtm[dataset]
         if it.var not in df.columns or (it.decode_var and it.decode_var not in df.columns):
             raise BuildError(f"design variable {it.var} is not in sdtm/{dataset}")
@@ -310,7 +349,34 @@ def _text(parent: etree._Element, tag: str, text: str) -> None:
     _el(_el(parent, tag), "TranslatedText").text = text
 
 
-def render(plan: Plan, design: dict[str, Any]) -> bytes:
+def metadata_of(plan: Plan) -> dict[str, Any]:
+    """The metadata a clean build infers (DataType, Length, codelists): frozen for trap variants."""
+    values: dict[str, list[str]] = defaultdict(list)
+    for inst in plan.instances:
+        for oid, val, *_ in inst.items:
+            if not oid.startswith(ALIAS):
+                values[oid].append(val)
+    items = {}
+    for oid, it in plan.items.items():
+        vals = values.get(oid)
+        if vals:
+            dtype = odm_datatype(it.var, vals, oid in plan.numeric_items)
+            length = str(max(len(v) for v in vals)) if dtype in ("text", "integer", "float") else None
+        else:  # a designed field nobody filled in (e.g. date of death, an unticked race box)
+            dtype = "date" if it.var.endswith("DTC") else ("integer" if oid in plan.numeric_items else "text")
+            coded = plan.decodes.get(it.codelist or "", {})
+            length = str(max(len(c) for c in coded)) if dtype == "text" and coded else None
+        items[oid] = {"DataType": dtype, "Length": length}
+    return {"items": items, "codelists": {cl: dict(sorted(plan.decodes[cl].items())) for cl in sorted(plan.decodes)}}
+
+
+def render(plan: Plan, design: dict[str, Any], metadata: dict[str, Any] | None = None) -> bytes:
+    """`metadata` (from metadata_of on the clean build) freezes DataType, Length and codelists, so injected
+    values never show in the metadata."""
+    meta = metadata_of(plan)
+    if metadata is not None:
+        meta = {"items": {o: metadata["items"].get(o, m) for o, m in meta["items"].items()},
+                "codelists": metadata["codelists"]}
     st = design["study"]
     ev = design["events"]
     root = etree.Element(f"{{{ODM_NS}}}ODM", nsmap={None: ODM_NS})
@@ -358,6 +424,13 @@ def render(plan: Plan, design: dict[str, Any]) -> bytes:
         for oid, *_ in inst.items:
             if not oid.startswith(ALIAS) and oid not in group_items[inst.group]:
                 group_items[inst.group].append(oid)
+    for f in design["forms"]:  # designed fields appear even when no subject filled them in
+        g = (f.get("group") or {}).get("oid")
+        if f["layout"] == "horizontal" or g not in form_groups.get(f["oid"], []):
+            continue
+        for spec in f.get("items", []):
+            if spec["oid"] in plan.items and spec["oid"] not in group_items[g]:
+                group_items[g].append(spec["oid"])
     for f in [x for x in form_order if form_groups.get(x)]:
         fd = _el(mdv, "FormDef", OID=f, Name=names[f], Repeating="No")
         for g in sorted(form_groups[f]):
@@ -367,20 +440,19 @@ def render(plan: Plan, design: dict[str, Any]) -> bytes:
         igd = _el(mdv, "ItemGroupDef", OID=g, Name=group_names[g], Repeating=group_repeat[g])
         for oid in sorted(group_items[g], key=item_order.index):
             _el(igd, "ItemRef", ItemOID=oid, Mandatory="No")
-    for oid in [o for o in item_order if o in values]:
+    referenced = {o for g in group_items.values() for o in g}
+    for oid in [o for o in item_order if o in referenced]:
         it = plan.items[oid]
-        vals = values[oid]
-        dtype = odm_datatype(it.var, vals, oid in plan.numeric_items)
-        idef = _el(mdv, "ItemDef", OID=oid, Name=it.var, DataType=dtype,
-                   Length=str(max(len(v) for v in vals)) if dtype in ("text", "integer", "float") else None)
+        m = meta["items"][oid]
+        idef = _el(mdv, "ItemDef", OID=oid, Name=it.name or it.var, DataType=m["DataType"], Length=m["Length"])
         _text(idef, "Question", it.question)
         if it.codelist:
             _el(idef, "CodeListRef", CodeListOID=it.codelist)
-    for cl in sorted(plan.decodes):
+    for cl in sorted(meta["codelists"]):
         cle = _el(mdv, "CodeList", OID=cl, Name=cl.removeprefix("CL."), DataType="text")
-        for coded in sorted(plan.decodes[cl]):
+        for coded in sorted(meta["codelists"][cl]):
             cli = _el(cle, "CodeListItem", CodedValue=coded)
-            _text(cli, "Decode", plan.decodes[cl][coded])
+            _text(cli, "Decode", meta["codelists"][cl][coded])
 
     cd = _el(root, "ClinicalData", StudyOID=st["oid"], MetaDataVersionOID=st["mdv_oid"])
     by_subject: dict[str, list[Instance]] = defaultdict(list)
@@ -454,9 +526,12 @@ def load_pool(pool_sdtm: Path) -> dict[str, pl.DataFrame]:
 
 def build(ref: Path, design_path: Path = DESIGN) -> dict[str, Any]:
     design = yaml.safe_load(design_path.read_text(encoding="utf-8"))
-    sdtm = load_pool(ref / "pool80" / "sdtm")
+    sdtm = crf_sources(load_pool(ref / "pool80" / "sdtm"), design)
     plan = make_plan(sdtm, design)
     xml = render(plan, design)
+    meta = ref / "odm" / "metadata-clean.json"   # judge-side: frozen metadata for trap variants
+    meta.parent.mkdir(parents=True, exist_ok=True)
+    meta.write_text(json.dumps(metadata_of(plan), indent=1, sort_keys=True) + "\n", encoding="utf-8")
     out = ref / "inputs" / "odm" / "snapshot.xml"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(xml)

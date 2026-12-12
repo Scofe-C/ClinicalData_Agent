@@ -5,7 +5,8 @@
 # datagen/zero_diff_scope.yaml, and that every cited ruling exists.
 #
 # basis: D-xxx      sponsor ruling in pipeline/decisions
-#        IG         SDTMIG standard derivation (study day: --DY from RFSTDTC, no day 0)
+#        IG         SDTMIG standard derivation (study day: --DY from RFSTDTC, no day 0; RACE from the
+#                   race check-boxes: the ticked race, MULTIPLE when more than one)
 #        unruled    deliberately left to the agent (ASK; see datagen/decision_audit.yaml)
 #        excluded   outside the zero-diff scope
 #        empty      all missing in the pool
@@ -17,6 +18,7 @@ all_datasets:
 datasets:
   dm:
     SUBJID: D-001
+    RACE: IG
     AGEU: D-001
     RFSTDTC: unruled
     RFXSTDTC: D-002

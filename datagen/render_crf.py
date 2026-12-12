@@ -37,6 +37,8 @@ def annotations(design: dict[str, Any]) -> tuple[dict[str, str], dict[str, list[
     ann: dict[str, str] = {}
 
     def one(domain: str, spec: dict[str, Any], where: str = "") -> str:
+        if spec.get("acrf"):  # explicit annotation, e.g. NOT SUBMITTED or a check-box rule
+            return spec["acrf"]
         text = f"{domain}.{spec['var']}{where}"
         if spec.get("decode_var"):
             text += f"; decode: {domain}.{spec['decode_var']}"

@@ -197,7 +197,7 @@ def build(ref: Path, design_path: Path = bo.DESIGN) -> dict[str, Any]:
                    {p.stem for p in DECISIONS.glob("D-*.yaml")})
     if cov["problems"]:
         raise InputsError("variable coverage: " + "; ".join(cov["problems"]))
-    plan = bo.make_plan(sdtm, design)
+    plan = bo.make_plan(bo.crf_sources(sdtm, design), design)
     inputs = ref / "inputs"
     odm_path = inputs / "odm" / "snapshot.xml"
     xml = bo.render(plan, design)

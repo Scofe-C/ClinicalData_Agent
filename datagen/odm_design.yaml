@@ -27,6 +27,21 @@ acrf_study_notes:
 # SubjectKey = SITEID + "-" + SUBJID (as an EDC screening number would read).
 subject_key: [SITEID, SUBJID]
 
+# Study design v2 (P3 U1): CRF fields that SDTM does not carry. Their clean values are derived from
+# collected data (owner ruling P3: only fields derivable without inventing data). They host traps H10,
+# C04 and X01. See datagen.build_odm.crf_sources.
+crf_sources:
+  - {dataset: dm, column: CRF_ELIGSEX, copy: SEX}
+  - {dataset: dm, column: CRF_FSTDOSDTC, min_of: {dataset: ex, column: EXSTDTC}}
+  - dataset: dm
+    checkboxes: RACE
+    columns:
+      CRF_RACE_AIAN: AMERICAN INDIAN OR ALASKA NATIVE
+      CRF_RACE_ASIAN: ASIAN
+      CRF_RACE_BLACK: BLACK OR AFRICAN AMERICAN
+      CRF_RACE_NHPI: NATIVE HAWAIIAN OR OTHER PACIFIC ISLANDER
+      CRF_RACE_WHITE: WHITE
+
 events:
   common: {oid: SE.COMMON, name: COMMON}            # DM, randomization, AE log
   unscheduled: {oid: SE.UNSCHED, name: UNSCHEDULED, visit_prefix: "UNSCHEDULED"}
@@ -44,11 +59,23 @@ forms:
       - {oid: IT.DM.BRTHDTC, var: BRTHDTC, question: Date of birth}
       - {oid: IT.DM.AGE, var: AGE, question: Age (years)}
       - {oid: IT.DM.SEX, var: SEX, question: Sex, codelist: CL.SEX}
-      - {oid: IT.DM.RACE, var: RACE, question: Race, codelist: CL.RACE}
+      - {oid: IT.DM.RACE_AIAN, var: CRF_RACE_AIAN, name: RACE_AIAN, question: "Race: American Indian or Alaska Native (tick)", codelist: CL.NY, acrf: "DM.RACE = AMERICAN INDIAN OR ALASKA NATIVE when this is the only box ticked; more than one box: RACE = MULTIPLE, each race in SUPPDM.QNAM = RACEn"}
+      - {oid: IT.DM.RACE_ASIAN, var: CRF_RACE_ASIAN, name: RACE_ASIAN, question: "Race: Asian (tick)", codelist: CL.NY, acrf: "DM.RACE = ASIAN when this is the only box ticked; more than one box: RACE = MULTIPLE, each race in SUPPDM.QNAM = RACEn"}
+      - {oid: IT.DM.RACE_BLACK, var: CRF_RACE_BLACK, name: RACE_BLACK, question: "Race: Black or African American (tick)", codelist: CL.NY, acrf: "DM.RACE = BLACK OR AFRICAN AMERICAN when this is the only box ticked; more than one box: RACE = MULTIPLE, each race in SUPPDM.QNAM = RACEn"}
+      - {oid: IT.DM.RACE_NHPI, var: CRF_RACE_NHPI, name: RACE_NHPI, question: "Race: Native Hawaiian or Other Pacific Islander (tick)", codelist: CL.NY, acrf: "DM.RACE = NATIVE HAWAIIAN OR OTHER PACIFIC ISLANDER when this is the only box ticked; more than one box: RACE = MULTIPLE, each race in SUPPDM.QNAM = RACEn"}
+      - {oid: IT.DM.RACE_WHITE, var: CRF_RACE_WHITE, name: RACE_WHITE, question: "Race: White (tick)", codelist: CL.NY, acrf: "DM.RACE = WHITE when this is the only box ticked; more than one box: RACE = MULTIPLE, each race in SUPPDM.QNAM = RACEn"}
       - {oid: IT.DM.ETHNIC, var: ETHNIC, question: Ethnicity, codelist: CL.ETHNIC}
       - {oid: IT.DM.COUNTRY, var: COUNTRY, question: Country, codelist: CL.COUNTRY}
       - {oid: IT.DM.DMDTC, var: DMDTC, question: Date demographics collected}
       - {oid: IT.DM.DTHDTC, var: DTHDTC, question: Date of death}
+      - {oid: IT.DM.FSTDOSDTC, var: CRF_FSTDOSDTC, name: FSTDOSDTC, question: Date of first dose of study drug, acrf: "NOT SUBMITTED"}
+  - oid: F.ELIG
+    name: Eligibility
+    domain: dm
+    layout: subject
+    group: {oid: IG.ELIG, name: Eligibility}
+    items:
+      - {oid: IT.ELIG.SEX, var: CRF_ELIGSEX, name: ELIGSEX, question: Sex (as recorded at eligibility), codelist: CL.SEX, acrf: "NOT SUBMITTED"}
   - oid: F.RAND
     name: Randomization
     domain: dm

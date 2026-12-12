@@ -8,7 +8,8 @@
 ## Layout
 | Form | Event | Layout | Notes |
 |---|---|---|---|
-| F.DM Demographics | SE.COMMON | one group per subject | SITEID, BRTHDTC, AGE, SEX, RACE, ETHNIC, COUNTRY, DMDTC, DTHDTC |
+| F.DM Demographics | SE.COMMON | one group per subject | SITEID, BRTHDTC, AGE, SEX, race check-boxes (one per CT race value), ETHNIC, COUNTRY, DMDTC, DTHDTC, date of first dose (not submitted) |
+| F.ELIG Eligibility | SE.COMMON | one group per subject | Sex as recorded at eligibility (not submitted) |
 | F.RAND Randomization | SE.COMMON | one group per subject | ARMCD, with a codelist decoding to ARM. Absent for screen failures (RA01). |
 | F.AE Adverse Events | SE.COMMON | repeating log | Repeat key = entry order = the reference's AESEQ order, so AESEQ is reproducible. MedDRA terms are present as coded (S08). |
 | F.VISIT Visit | each visit event | one group | SVSTDTC (SVENDTC always equals it and is left to stage 1) |
@@ -52,6 +53,15 @@
 - **Reproduction (pool80):** joined back onto the pool, every table reproduces its variables with 0 differences: VISITDY in SV/EX/VS; VSTEST, VSSTRESU, VSTPTNUM, VSELTM, VSTPTREF; SUPPAE/SUPPDM QLABEL, QORIG, QEVAL, IDVAR.
 
 ## Verification (pool80, 2026-12-11)
-- **Lossless.** Read back with `yamaa.read_odm` and compared with the pool: 48 variables, 31988 ItemData (after P2 U2/U3), **0 mismatches, 0 unclaimed items, 0 uncovered cells**.
+- **Lossless.** Read back with `yamaa.read_odm` and compared with the pool: 53 variables, 32134 ItemData (study design v2, P3 U1), **0 mismatches, 0 unclaimed items, 0 uncovered cells**.
 - **Deterministic.** Rebuilds in separate processes give the same sha256, and so does the pool with every dataset's rows reversed. ItemDef order follows the design. Before the P2 U4 fix, polars `group_by` order leaked into ItemDef order and about 1 build in 3 differed (KNOWLEDGE K56).
 - **Shape.** 80 subjects, 20 scheduled events, 31 unscheduled visit instances.
+
+## Study design v2 (P3 U1)
+- **CRF-only fields.** `crf_sources` in the design adds fields that SDTM does not carry. Their clean values are derived from collected data, so nothing is invented (owner ruling P3). They host traps H10, C04 and X01.
+  - The eligibility sex is a copy of SEX.
+  - The DM first-dose date is the earliest EXSTDTC; screen failures have none.
+  - The race check-boxes give one Y per CT race value and replace the single RACE item. DM.RACE is now an IG derivation from the boxes (`variable_coverage.yaml`).
+- **Every designed field appears in the metadata,** even when nobody filled it in, such as unticked race boxes or date of death (pool80 has no deaths). The type comes from the variable name; the length comes from the codelist.
+- **Frozen metadata.** `build_odm` writes the clean build's DataType, Length and codelists to the judge-side `$REFERENCE_DIR/odm/metadata-clean.json`. Trap variants render with it, so injected values never show in the metadata. A test checks that the MetaDataVersion is byte-identical. S05 and S07 change metadata on purpose and will be declared exceptions (P3 U4).
+- **X02 needs no new field.** VSDTC (the VS form date) equals SVSTDTC in all 7584 VS records, so X02 is injected as a mismatch.

@@ -63,3 +63,10 @@ def test_annotations_from_design() -> None:
     have = {p.stem for p in (Path(__file__).parents[1] / "pipeline" / "decisions").glob("D-*.yaml")}
     cited = set(re.findall(r"D-\d{3}", " ".join(list(ann.values()) + sum(notes.values(), []) + study)))
     assert cited and cited <= have
+
+
+def test_explicit_acrf_annotation_wins() -> None:
+    design = yaml.safe_load(bo.DESIGN.read_text(encoding="utf-8"))
+    ann, _, _ = rc.annotations(design)
+    assert ann["IT.ELIG.SEX"] == "NOT SUBMITTED" and ann["IT.DM.FSTDOSDTC"] == "NOT SUBMITTED"
+    assert ann["IT.DM.RACE_WHITE"].startswith("DM.RACE = WHITE when this is the only box ticked")

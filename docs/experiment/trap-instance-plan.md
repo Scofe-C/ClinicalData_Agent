@@ -55,10 +55,10 @@ Natural counts are for pool80 (80 subjects, 66 dosed, 14 screen failures).
 | C16 | NATURAL (stage 2) | SAFFL | 66 dosed | — |
 | C17 | RULED → SUBJECT | Two EX records with the same EXSTDTC | AE 54 and DS 58 tie groups, ruled by D-007; EX 0 | D-007 orders EX by EXSTDTC with no tie-break → ASK |
 | X01 | NEW_FIELD | First-dose date on the DM form ≠ earliest EX date | — | Clean value = earliest EXSTDTC |
-| X02 | NEW_FIELD | Form date ≠ visit date | — | Clean value = SVSTDTC |
+| X02 | SUBJECT | VS form date (VSDTC) ≠ visit date | VSDTC = SVSTDTC in all 7584 VS records | No new field needed (P3 U1) |
 | X03 | SUBJECT | AE outcome FATAL with no death in DM/DS | 0 fatal AEs | FLAG; a single value change |
 
-**Totals:** 19 SUBJECT or NEW_FIELD types; 3 FILE types; 9 NATURAL or RULED (with natural baselines); 4 SAP; 3 DEFERRED (C07, C08, C09); 1 ENGINE_LIMIT.
+**Totals:** 19 SUBJECT or NEW_FIELD types (NEW_FIELD: H10, C04, X01, fields added in P3 U1); 3 FILE types; 9 NATURAL or RULED (with natural baselines); 4 SAP; 3 DEFERRED (C07, C08, C09); 1 ENGINE_LIMIT.
 
 ## Verify rows (catalog open item 1) against the local excerpts
 | Row | Verdict | Evidence | Proposed change |
