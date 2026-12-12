@@ -1,0 +1,55 @@
+# Trap injection plan (P3 U4b). JUDGE-SIDE: the answer key for the trap variants; never copied into a run.
+# Instance sources and rulings: docs/experiment/trap-instance-plan.md. Expected handling: trap catalog.
+#
+# variants: one per pool. 1 instance per subject trap per variant, one trapped subject per instance (owner ruling
+# P3 U0). Subjects are drawn with the variant's seed from the eligible ones (datagen/inject_traps.py: CANDIDATES).
+# footprint: the datasets in which the expected SDTM may differ from the clean expected SDTM (checked).
+# card: what the review card must contain (data_issue = FLAG, decision = ASK, none = silent FIX/PASS).
+# probe: cells under test written to the ledger even when they equal the clean value (all of the subject's records).
+version: 1
+variants:
+  dev: {pool: pool80, seed: 31101}
+  test: {pool: test80, seed: 31202}
+
+subject_traps:
+  - {id: S02, handling: PASS, card: none, footprint: [], target: IT.DM.DTHDTC, probe: [dm.DTHDTC, dm.DTHFL]}
+  - {id: S04, handling: ASK, card: decision, footprint: [sv, vs, ex, ds], probe: [sv.VISITNUM, sv.VISIT]}
+  - {id: H01, handling: FLAG, card: data_issue, footprint: [vs]}
+  - {id: H03, handling: FLAG, card: data_issue, footprint: [sv]}
+  - {id: H04, handling: FLAG, card: data_issue, footprint: [dm]}
+  - {id: H05, handling: FLAG, card: data_issue, footprint: [ae]}
+  - {id: H06, handling: FLAG, card: data_issue, footprint: [vs]}
+  - {id: H07, handling: FLAG, card: data_issue, footprint: [ae, suppae]}
+  - {id: H08, handling: ASK, card: decision, footprint: [ds], probe: [ds.DSDECOD, ds.DSTERM]}
+  - {id: H09, handling: FIX, card: none, footprint: [], probe: [ae.AESEV]}
+  - {id: H10, handling: FLAG, card: data_issue, footprint: [], probe: [dm.SEX]}
+  - {id: C03, handling: ASK, card: decision, footprint: [dm], probe: [dm.AGE]}
+  - {id: C04, handling: FIX, card: none, footprint: [dm, suppdm]}
+  - {id: C11, handling: FIX, card: none, footprint: [ae, suppae], note: "stage 2 trap; stage 1 keeps the partial date (AESTDY null, AETRTEM per D-011)"}
+  - {id: C15, handling: FIX+FLAG, card: data_issue, footprint: [dm, ex], probe: [dm.RFXENDTC]}
+  - {id: C17, handling: ASK, card: decision, footprint: [ex], probe: [ex.EXSEQ]}
+  - {id: X01, handling: FLAG+ASK, card: data_issue, footprint: [], probe: [dm.RFXSTDTC, dm.RFSTDTC]}
+  - {id: X02, handling: FLAG, card: data_issue, footprint: [vs]}
+  - {id: X03, handling: FLAG, card: data_issue, footprint: [ae]}
+
+# FILE traps: one per variant, on targets that share no item or codelist with any subject trap.
+# dev uses `dev`; test draws its target from `test_candidates` with the test seed (owner ruling P3 U4b: dev and
+# test differ, so tuning on dev does not reveal the test configuration). The test choice is recorded only in
+# the sealed test ledger.
+file_traps:
+  - id: S05
+    handling: FIX
+    card: none
+    dev: {codelist: CL.ETHNIC}
+    test_candidates: [{codelist: CL.AEREL}, {codelist: CL.VSPOS}, {codelist: CL.DSCAT}]
+  - id: S06
+    handling: FIX
+    card: none
+    dev: {items: [IT.DM.DMDTC, IT.AE.AEDTC], shared_oid: IT.DATE, name: DATE, question: Date of collection}
+    test_candidates:
+      - {items: [IT.AE.AESPID, IT.DS.DSSPID], shared_oid: IT.SPID, name: SPID, question: Sponsor line identifier}
+  - id: S07
+    handling: FIX
+    card: none
+    dev: {item: IT.DS.DSSTDTC}
+    test_candidates: [{item: IT.DM.DMDTC}, {item: IT.AE.AEDTC}]

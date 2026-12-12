@@ -116,3 +116,37 @@ At most one trap per subject per chain. Chains come from the rulings' inputs and
 - **Gate:** the comparison with the reference is cell by cell, plus record sets for SUPP. Result: **0 differences on both clean pools** (pool80: 8 datasets, 9451 rows; test80: 8 datasets, 10041 rows).
 - On trap variants (P3 U4) the same code, run on the trapped collected values, gives the expected SDTM.
 - **Ground truth.** It is the reference data, not a published spec. The public pilot define.xml documents VSBLFL (as ruled). It refers AETRTEM, COMPLT* and EFFICACY to the SAP and gives no unit factors (`datagen/decision_audit.yaml` → `official_sources`).
+
+## Injection (P3 U4b)
+- **Tool and inputs.** `datagen/inject_traps.py` builds the dev (pool80) and test (test80) variants. The plan is `datagen/trap_plan.yaml` (judge-side): handling, review-card kind, declared footprint datasets and probe cells per trap, plus seeds and FILE-trap targets.
+- **Per variant:**
+  - 19 subject traps, one trapped subject each, drawn with the variant seed. Exposure-chain traps avoid subjects with a natural C15 or C06.
+  - 3 FILE traps. In dev:
+    - S05 codes CL.ETHNIC as 1/2;
+    - S06 shares one ItemOID between DMDTC and AEDTC;
+    - S07 renders DSSTDTC as `DD-MON-YYYY` text.
+  - **The test variant uses different FILE targets** (owner ruling P3 U4b). They are drawn with the test seed from `test_candidates`, and the choice is recorded only in the sealed test ledger.
+  - Targets share no item or codelist with any subject trap. The no-interaction check enforces this; a test shows it catches S05 on CL.AESEV combined with H09.
+- **Two kinds of injection:**
+  - Value traps edit a copy of the pool: H01, H03–H10, C03, C04, C11, C15, C17, X01–X03.
+  - ODM-level traps patch the plan: S02 adds IsNull, S04 drops the EDC visit number, and S05/S06/S07 change codes, OIDs or text dates together with their metadata.
+  - Every variant renders with the frozen study metadata. Header, FileOID and file name are identical to clean.
+- **Checks, enforced by the tool:**
+  - **Admissibility.** Each edited cell's own ItemData must read back as the injected value. A removed value has no ItemData where the clean build wrote one. A duplicated line reads back in full. Per-trap checks:
+    - S02: IsNull is present.
+    - S04: exactly one unscheduled event has no number.
+    - S05: the codelist is coded and the data uses the codes.
+    - S06: the shared OID is on two forms and the old OIDs are gone.
+    - S07: every value is `DD-MON-YYYY`.
+    - C17: the tie's collection order (SourceOrdinal) equals its VISITNUM order, which is the order the expected EXSEQ uses.
+  - **Footprint:** each trap is injected alone and its footprint (expected-SDTM cells that differ from clean) is computed. It must stay on the trap's subject and within its declared datasets. FIX and PASS traps must leave the expected SDTM clean, except C04 and C11, whose correct output differs by definition.
+  - **No interaction:** the combined variant's footprint equals the union of the single footprints.
+- **Expected outputs:**
+  - The reference derivation runs on the read-back view, including the reading FIXes (S05 decode, S07 dates, H09 CT case) and the ASK defaults (C03 AGE at RFSTDTC; S04 preceding scheduled VISITNUM + 0.01 × k; C17 tie broken by collection order).
+  - Ledger rows hold the footprint cells plus the **probe cells**: the cells a trap tests even when they equal clean, such as C03 AGE or C17 EXSEQ. Each cell is marked `exact` or `ask_default`.
+- **Outputs:**
+  - `$REFERENCE_DIR/inputs/{dev,test}/` (agent bundles);
+  - `$REFERENCE_DIR/expected/{dev,test}/sdtm/`;
+  - `$REFERENCE_DIR/ledger/{dev,test}.json` with sha256;
+  - natural instances listed per trap.
+- **Sealing.** The test ledger is not opened. The pre-registration is `docs/experiment/test-ledger.lock`: the test ledger sha256, the test ODM sha256, and the sha256 of every generator source. `python -m datagen.inject_traps --check` regenerates the test variant without writing and prints only `match` or `mismatch`.

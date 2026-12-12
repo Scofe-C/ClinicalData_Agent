@@ -199,6 +199,47 @@ def coverage(sdtm: dict[str, pl.DataFrame], design: dict[str, Any], cov: dict[st
     return {"columns_by_basis": dict(sorted(counts.items())), "problems": problems}
 
 
+# --------------------------------------------------------------------------- bundle
+def write_bundle(inputs: Path, xml: bytes, design: dict[str, Any], tables: dict[str, pl.DataFrame],
+                 design_path: Path, pool_manifest: Path, extra: dict[str, Any] | None = None,
+                 extra_annotations: dict[str, str] | None = None) -> tuple[dict[str, Any], bytes]:
+    """One self-contained variant bundle: ODM, blank CRF, aCRF, design tables, MANIFEST (runner-only).
+    `extra_annotations`: aCRF text for items a trap variant adds (e.g. a shared ItemOID, S06)."""
+    ann, notes, study_notes = render_crf.annotations(design)
+    ann = {**ann, **(extra_annotations or {})}
+    files: dict[str, tuple[bytes, list[str]]] = {
+        "odm/snapshot.xml": (xml, BOTH),
+        "crf/blank.md": (render_crf.render(xml).encode("utf-8"), ["A"]),
+        "crf/annotated.md": (render_crf.render(xml, ann, notes, study_notes).encode("utf-8"), ["B"]),
+    }
+    (inputs / "design").mkdir(parents=True, exist_ok=True)
+    for name, df in tables.items():
+        p = inputs / "design" / f"{name}.parquet"
+        df.write_parquet(p)
+        files[f"design/{name}.parquet"] = (p.read_bytes(), BOTH)
+    files["design/README.md"] = (tables_markdown(tables).encode("utf-8"), BOTH)
+    for rel, (data, _) in files.items():
+        p = inputs / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        if not p.is_file() or p.read_bytes() != data:
+            p.write_bytes(data)
+    manifest = {
+        "version": 1,
+        "note": "Runner-only: copies each file into a run per its arms. This MANIFEST is never distributed.",
+        "arms": ARMS,
+        "generator": {"module": "datagen.build_inputs",
+                      "sources": {s: sha256((ROOT / s).read_bytes()) for s in GENERATOR_SOURCES}},
+        "design_sha256": sha256(design_path.read_bytes()),
+        "pool_manifest_sha256": sha256(pool_manifest.read_bytes()),
+        **(extra or {}),
+        "files": [{"path": rel, "sha256": sha256(data), "bytes": len(data), "arms": arms}
+                  for rel, (data, arms) in sorted(files.items())],
+    }
+    mbytes = (json.dumps(manifest, indent=1) + "\n").encode("utf-8")
+    (inputs / "MANIFEST.json").write_bytes(mbytes)
+    return manifest, mbytes
+
+
 # --------------------------------------------------------------------------- run
 def build(ref: Path, design_path: Path = bo.DESIGN) -> dict[str, Any]:
     design = yaml.safe_load(design_path.read_text(encoding="utf-8"))
@@ -222,40 +263,11 @@ def build(ref: Path, design_path: Path = bo.DESIGN) -> dict[str, Any]:
     if not odm_path.is_file() or odm_path.read_bytes() != xml:
         raise InputsError("inputs/clean/odm/snapshot.xml is missing or stale (run datagen.build_odm)")
 
-    ann, notes, study_notes = render_crf.annotations(design)
-    files: dict[str, tuple[bytes, list[str]]] = {
-        "odm/snapshot.xml": (xml, BOTH),
-        "crf/blank.md": (render_crf.render(xml).encode("utf-8"), ["A"]),
-        "crf/annotated.md": (render_crf.render(xml, ann, notes, study_notes).encode("utf-8"), ["B"]),
-    }
     union = {ds: pl.concat([raw[p][ds] for p in raw if ds in raw[p]], how="diagonal_relaxed")
              for ds in sorted({d for frames in raw.values() for d in frames})}
     tables = design_tables(union, plan, design.get("supp_extra"))   # protocol-level: one study build for every pool
-    (inputs / "design").mkdir(parents=True, exist_ok=True)
-    for name, df in tables.items():
-        p = inputs / "design" / f"{name}.parquet"
-        df.write_parquet(p)
-        files[f"design/{name}.parquet"] = (p.read_bytes(), BOTH)
-    files["design/README.md"] = (tables_markdown(tables).encode("utf-8"), BOTH)
-
-    for rel, (data, _) in files.items():
-        p = inputs / rel
-        p.parent.mkdir(parents=True, exist_ok=True)
-        if not p.is_file() or p.read_bytes() != data:
-            p.write_bytes(data)
-    manifest = {
-        "version": 1,
-        "note": "Runner-only: copies each file into a run per its arms. This MANIFEST is never distributed.",
-        "arms": ARMS,
-        "generator": {"module": "datagen.build_inputs",
-                      "sources": {s: sha256((ROOT / s).read_bytes()) for s in GENERATOR_SOURCES}},
-        "design_sha256": sha256(design_path.read_bytes()),
-        "pool_manifest_sha256": sha256(pool_manifest.read_bytes()),
-        "files": [{"path": rel, "sha256": sha256(data), "bytes": len(data), "arms": arms}
-                  for rel, (data, arms) in sorted(files.items())],
-    }
-    mbytes = (json.dumps(manifest, indent=1) + "\n").encode("utf-8")
-    (inputs / "MANIFEST.json").write_bytes(mbytes)
+    manifest, mbytes = write_bundle(inputs, xml, design, tables, design_path, pool_manifest)
+    ann = render_crf.annotations(design)[0]
     prefix = design["events"]["unscheduled"]["visit_prefix"]
     return {
         "manifest_sha256": sha256(mbytes),

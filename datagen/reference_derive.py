@@ -73,8 +73,41 @@ def collected_view(pool: dict[str, pl.DataFrame], design: dict[str, Any]) -> dic
     return out
 
 
+MONTHS = {m: i for i, m in enumerate(("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"), 1)}
+
+
+def text_date(v: str) -> str | None:
+    """S07 FIX: 'DD-MON-YYYY' / 'UN-MON-YYYY' / 'UN-UNK-YYYY' / 'UNK' -> ISO 8601 at the collected precision."""
+    import re
+    if v.strip().upper() == "UNK":
+        return None
+    m = re.fullmatch(r"(\d{2}|UN)-([A-Z]{3})-(\d{4})", v.strip().upper())
+    if not m:
+        return v
+    day, mon, year = m.groups()
+    if mon == "UNK" or mon not in MONTHS:
+        return year
+    return f"{year}-{MONTHS[mon]:02d}" + ("" if day == "UN" else f"-{int(day):02d}")
+
+
+def read_fix(value: str | None, codelist: dict[str, str] | None, var: str, text_typed: bool) -> str | None:
+    """FIXes an agent applies while reading (no effect on clean data):
+    S05 coded value -> its decode; H09 CT value trimmed/upper-cased; S07 text date -> ISO 8601."""
+    if value is None:
+        return None
+    if codelist:
+        if value in codelist and codelist[value] != value:
+            return codelist[value]                                   # S05
+        norm = value.strip().upper()
+        if value not in codelist and norm in codelist:
+            return norm                                              # H09
+    if text_typed and var.endswith("DTC"):
+        return text_date(value)                                      # S07
+    return value
+
+
 def odm_view(xml: Path, plan: bo.Plan, pool: dict[str, pl.DataFrame], tables: dict[str, pl.DataFrame],
-             design: dict[str, Any]) -> dict[str, pl.DataFrame]:
+             design: dict[str, Any], metadata: dict[str, Any] | None = None) -> dict[str, pl.DataFrame]:
     """The collected view as the ODM really carries it (P3 U4a): every cell is the value yamaa reads back.
 
     - Rows: one per reference row, aligned by the generator's provenance (judge-side), so derived output can be
@@ -105,7 +138,13 @@ def odm_view(xml: Path, plan: bo.Plan, pool: dict[str, pl.DataFrame], tables: di
         for oid, _val, ds, row, var in inst.items:
             real = oid.removeprefix(bo.ALIAS)
             c = cells.setdefault((ds, row), {"_LINE": int(inst.group_repeat) if inst.group_repeat else None})
-            c[var] = back.get((inst.subject, inst.event, inst.event_repeat, inst.form, inst.group, inst.group_repeat, real))
+            raw = back.get((inst.subject, inst.event, inst.event_repeat, inst.form, inst.group, inst.group_repeat, real))
+            spec = plan.items.get(real)
+            # an item whose decode is itself a variable (ARMCD -> ARM) keeps its code; only plain coded items decode
+            cl = (metadata or {}).get("codelists", {}).get(spec.codelist) if spec and spec.codelist and not spec.decode_var else None
+            text_typed = bool(metadata) and metadata["items"].get(real, {}).get("DataType") == "text"
+            c[var] = read_fix(raw, cl, var, text_typed)
+            c["_EVENT"] = f"{inst.event}#{inst.event_repeat or ''}"
             c["VISITNUM"] = visitnum
             if real.startswith("IT.VS.") and real.count(".") == 3:
                 c["VSTESTCD"] = real.split(".")[2]
@@ -131,6 +170,7 @@ def odm_view(xml: Path, plan: bo.Plan, pool: dict[str, pl.DataFrame], tables: di
                 r["SUBJID"] = subject_of[(ds, i)].split("-", 1)[1]
             if "VISITNUM" in keys:
                 r["VISITNUM"] = c.get("VISITNUM")
+            r["_EVENT"] = c.get("_EVENT")   # the study event (+ repeat) of the record: links the records of a visit
             if ds == "vs":
                 r["VSTESTCD"] = c.get("VSTESTCD")
             if ds in ("ae", "ds"):
@@ -183,6 +223,26 @@ def derive(view: dict[str, pl.DataFrame], tables: dict[str, pl.DataFrame], codel
     sched = tables["visit_schedule"]
     visit_name = dict(zip(sched["VISITNUM"].to_list(), sched["VISIT"].to_list()))
     visit_day = dict(zip(sched["VISITNUM"].to_list(), sched["VISITDY"].to_list()))
+    if sv is not None and "_EVENT" in sv.columns and sv["VISITNUM"].null_count():
+        # S04 ASK default (catalog): an unscheduled visit without a number gets the preceding scheduled
+        # VISITNUM + 0.01 x k (k-th such visit since it), by visit date. Applied to every record of that visit.
+        fill = {}
+        for (usubjid,), g in sv.group_by(["USUBJID"], maintain_order=True):
+            last, k = None, 0
+            for r in g.sort("SVSTDTC", "_ROW").to_dicts():
+                if r["VISITNUM"] is not None and r["VISITNUM"] in visit_name:
+                    last, k = r["VISITNUM"], 0
+                elif r["VISITNUM"] is None:
+                    k += 1
+                    fill[(usubjid, r["_EVENT"])] = None if last is None else round(last + 0.01 * k, 4)
+        def fill_visit(df: pl.DataFrame | None) -> pl.DataFrame | None:
+            if df is None or "_EVENT" not in df.columns:
+                return df
+            keys = pl.DataFrame([{"USUBJID": u, "_EVENT": e, "_FILL": v} for (u, e), v in fill.items()],
+                                schema={"USUBJID": pl.String, "_EVENT": pl.String, "_FILL": pl.Float64})
+            return df.join(keys, on=["USUBJID", "_EVENT"], how="left").with_columns(
+                pl.coalesce(["VISITNUM", "_FILL"]).alias("VISITNUM")).drop("_FILL")
+        sv, ex, ds, vs = (fill_visit(x) for x in (sv, ex, ds, vs))
 
     def visit_cols(df: pl.DataFrame) -> pl.DataFrame:  # D-008
         sch = pl.col("VISITNUM").is_in(list(visit_name))
@@ -200,6 +260,10 @@ def derive(view: dict[str, pl.DataFrame], tables: dict[str, pl.DataFrame], codel
     disp = ds.filter(pl.col("DSCAT") == "DISPOSITION EVENT").group_by("USUBJID").agg(pl.col("DSSTDTC").max().alias("_DISP"))
     arm = codelists.get("CL.ARM", {})
     d = dm.join(exs, on="USUBJID", how="left").join(disp, on="USUBJID", how="left")
+    if "AGE" in d.columns:   # C03 ASK default: a missing collected AGE is derived at RFSTDTC (= first dose)
+        born, at = _date("BRTHDTC"), _date("RFXSTDTC")
+        years = (at.dt.year() - born.dt.year() - ((at.dt.month() * 100 + at.dt.day()) < (born.dt.month() * 100 + born.dt.day())).cast(pl.Int32))
+        d = d.with_columns(pl.coalesce([pl.col("AGE"), years.cast(d.schema["AGE"])]).alias("AGE"))
     d = d.with_columns(
         pl.lit(STUDYID).alias("STUDYID"), pl.lit("DM").alias("DOMAIN"), pl.lit("YEARS").alias("AGEU"),
         pl.concat_str([pl.lit(SITE_PREFIX), pl.col("SITEID"), pl.lit("-"), pl.col("SUBJID")]).alias("_USUBJID"),
@@ -276,6 +340,16 @@ def derive(view: dict[str, pl.DataFrame], tables: dict[str, pl.DataFrame], codel
             pl.lit(m["IDVAR"], dtype=pl.String).alias("IDVAR"), pl.lit(None, dtype=pl.String).alias("IDVARVAL"),
             pl.lit(f"COMPLT{n}").alias("QNAM"), pl.lit(m["QLABEL"]).alias("QLABEL"), pl.lit("Y").alias("QVAL"),
             pl.lit(m["QORIG"]).alias("QORIG"), pl.lit(m["QEVAL"], dtype=pl.String).alias("QEVAL")))
+    multi = d.filter(pl.col("RACE") == "MULTIPLE") if boxes else d.head(0)
+    for r in multi.to_dicts():   # C04 FIX (SDTMIG DM): each ticked race in SUPPDM, QNAM RACEn in CRF order
+        for n, value in enumerate([v for c, v in boxes.items() if r.get(c) == "Y"], start=1):
+            m = qmeta.get(("DM", f"RACE{n}"))
+            if m is None:
+                raise DeriveError(f"supp_qualifiers has no RACE{n}")
+            rows.append(pl.DataFrame([{"STUDYID": STUDYID, "RDOMAIN": "DM", "USUBJID": r["USUBJID"], "IDVAR": m["IDVAR"],
+                                       "IDVARVAL": None, "QNAM": f"RACE{n}", "QLABEL": m["QLABEL"], "QVAL": value,
+                                       "QORIG": m["QORIG"], "QEVAL": m["QEVAL"]}], schema={c: pl.String for c in (
+                "STUDYID", "RDOMAIN", "USUBJID", "IDVAR", "IDVARVAL", "QNAM", "QLABEL", "QVAL", "QORIG", "QEVAL")}))
     supp_cols = {c: pl.String for c in ("STUDYID", "RDOMAIN", "USUBJID", "IDVAR", "IDVARVAL", "QNAM", "QLABEL", "QVAL", "QORIG", "QEVAL")}
     out["suppdm"] = pl.concat(rows) if rows else pl.DataFrame(schema=supp_cols)
     # the derived USUBJID replaces the join key everywhere
@@ -370,7 +444,7 @@ def run(ref: Path, pool: str) -> dict[str, Any]:
         xml.write_bytes(bo.render(st.plans[pool], design, st.metadata))
         if pool == "pool80" and xml.read_bytes() != (bo.variant_dir(ref) / "odm" / "snapshot.xml").read_bytes():
             raise DeriveError("inputs/clean/odm/snapshot.xml is stale (run datagen.build_odm)")
-        view = odm_view(xml, st.plans[pool], st.pools[pool], tables, design)
+        view = odm_view(xml, st.plans[pool], st.pools[pool], tables, design, st.metadata)
     derived = derive(view, tables, codelists, design, empty_columns())
     scope = yaml.safe_load(ZERO_DIFF.read_text(encoding="utf-8"))
     return {"pool": pool, **check(frames, derived, scope)}

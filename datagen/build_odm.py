@@ -361,7 +361,7 @@ def metadata_of(plan: Plan) -> dict[str, Any]:
     values: dict[str, list[str]] = defaultdict(list)
     for inst in plan.instances:
         for oid, val, *_ in inst.items:
-            if not oid.startswith(ALIAS):
+            if not oid.startswith(ALIAS) and val is not None:   # S02 IsNull carries no value
                 values[oid].append(val)
     items = {}
     for oid, it in plan.items.items():
@@ -488,7 +488,10 @@ def render(plan: Plan, design: dict[str, Any], metadata: dict[str, Any] | None =
                     igd = _el(fd, "ItemGroupData", ItemGroupOID=inst.group, ItemGroupRepeatKey=inst.group_repeat)
                     for oid, val, *_ in sorted([x for x in inst.items if not x[0].startswith(ALIAS)],
                                                 key=lambda x: item_order.index(x[0])):
-                        _el(igd, "ItemData", ItemOID=oid, Value=val)
+                        if val is None:   # trap S02 (P3): an explicit null, never produced by a clean build
+                            _el(igd, "ItemData", ItemOID=oid, IsNull="Yes")
+                        else:
+                            _el(igd, "ItemData", ItemOID=oid, Value=val)
     return etree.tostring(root, xml_declaration=True, encoding="UTF-8", pretty_print=True)
 
 
