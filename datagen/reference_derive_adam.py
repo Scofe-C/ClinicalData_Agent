@@ -9,6 +9,9 @@ The rules are those of the program that built the reference ADaM: the admiral 1.
 2026-12-12: LSTALVDT and RFPENDTC are outside the zero-diff scope (inputs outside the core set).
 
 - Gate: on the clean pools ADSL equals the reference inside the zero-diff scope (`check`).
+- Conventions (P4b follow-up): the recurring derivation conventions (imputation, study day, duration, treatment-emergent
+  window, baseline, change) are read from pipeline/conventions/study-conventions.yaml through `datagen.conventions`;
+  each place that uses one names its id (CV-nn).
 
     uv run --env-file .env python -m datagen.reference_derive_adam [--pool pool80|test80]
 """
@@ -27,6 +30,7 @@ import polars as pl
 import yaml
 
 from datagen import build_odm as bo
+from datagen import conventions
 from datagen import reference_derive as rd
 from datagen.fetch_reference import FetchError, reference_dir
 
@@ -84,9 +88,19 @@ def date_first(c: str) -> tuple[pl.Expr, pl.Expr]:
     return text.str.to_date("%Y-%m-%d", strict=False), flag
 
 
-def _dosed(ex: pl.DataFrame) -> pl.DataFrame:
-    """Exposure that counts as a dose: EXDOSE > 0, or EXDOSE = 0 for placebo (ad_adsl.R filter_add)."""
-    return ex.filter((pl.col("EXDOSE") > 0) | ((pl.col("EXDOSE") == 0) & pl.col("EXTRT").str.contains("PLACEBO")))
+Conventions = dict[str, dict[str, Any]]
+
+
+def _cv(cv: Conventions | None) -> Conventions:
+    return cv if cv is not None else conventions.load()
+
+
+def _dosed(ex: pl.DataFrame, cv: Conventions | None = None) -> pl.DataFrame:
+    """Exposure that counts as a dose (CV-01): EXDOSE > 0, or EXDOSE = 0 for placebo (ad_adsl.R filter_add)."""
+    dose = pl.col("EXDOSE") > 0
+    if _cv(cv)["CV-01"]["placebo_zero_dose"]:
+        dose = dose | ((pl.col("EXDOSE") == 0) & pl.col("EXTRT").str.contains("PLACEBO"))
+    return ex.filter(dose)
 
 
 def _one(df: pl.DataFrame, what: str) -> pl.DataFrame:
@@ -97,7 +111,8 @@ def _one(df: pl.DataFrame, what: str) -> pl.DataFrame:
 
 
 # --------------------------------------------------------------------------- ADSL
-def derive_adsl(sdtm: dict[str, pl.DataFrame]) -> pl.DataFrame:
+def derive_adsl(sdtm: dict[str, pl.DataFrame], cv: Conventions | None = None) -> pl.DataFrame:
+    cv = _cv(cv)
     dm, ex, ds, ae = (sdtm[k] for k in ("dm", "ex", "ds", "ae"))
     missing = [c for c in DM_COPY if c not in dm.columns]
     if missing:
@@ -105,9 +120,10 @@ def derive_adsl(sdtm: dict[str, pl.DataFrame]) -> pl.DataFrame:
     adsl = dm.select(DM_COPY).with_columns(TRT01P=pl.col("ARM"), TRT01A=pl.col("ACTARM"))
 
     # treatment start/end (first/last dose with a usable datetime; no date imputation: C15 is not imputed)
-    dosed = _dosed(ex)
-    sdtm_, sflag = dtm_imputed("EXSTDTC", last=False)
-    edtm_, eflag = dtm_imputed("EXENDTC", last=True)
+    # CV-02 start time, CV-03 end time; CV-03 missing last end: the latest available end (C15 unruled)
+    dosed = _dosed(ex, cv)
+    sdtm_, sflag = dtm_imputed("EXSTDTC", last=cv["CV-02"]["time"] == "last")
+    edtm_, eflag = dtm_imputed("EXENDTC", last=cv["CV-03"]["time"] == "last")
     dosed = dosed.with_columns(EXSTDTM=sdtm_, EXSTTMF=sflag, EXENDTM=edtm_, EXENTMF=eflag)
     first = (dosed.filter(pl.col("EXSTDTM").is_not_null()).sort("EXSTDTM", "EXSEQ")
              .group_by("USUBJID", maintain_order=True).first().select("USUBJID", TRTSDTM="EXSTDTM", TRTSTMF="EXSTTMF"))
@@ -115,7 +131,8 @@ def derive_adsl(sdtm: dict[str, pl.DataFrame]) -> pl.DataFrame:
             .group_by("USUBJID", maintain_order=True).last().select("USUBJID", TRTEDTM="EXENDTM", TRTETMF="EXENTMF"))
     adsl = adsl.join(first, on="USUBJID", how="left").join(last, on="USUBJID", how="left").with_columns(
         TRTSDT=pl.col("TRTSDTM").dt.date(), TRTEDT=pl.col("TRTEDTM").dt.date())
-    adsl = adsl.with_columns(TRTDURD=((pl.col("TRTEDT") - pl.col("TRTSDT")).dt.total_days() + 1).cast(pl.Float64))
+    add_one = 1 if cv["CV-04"]["add_one"] else 0    # CV-04
+    adsl = adsl.with_columns(TRTDURD=((pl.col("TRTEDT") - pl.col("TRTSDT")).dt.total_days() + add_one).cast(pl.Float64))
 
     # disposition dates and status
     dsx = ds.with_columns(DSSTDT=full_date("DSSTDTC"))
@@ -133,7 +150,7 @@ def derive_adsl(sdtm: dict[str, pl.DataFrame]) -> pl.DataFrame:
                              .when(pl.col("DISPDEC") == "SCREEN FAILURE").then(None)
                              .otherwise(pl.lit("DISCONTINUED"))).drop("DISPDEC")
 
-    # death
+    # death (CV-08: day first, month January; the only completion implemented)
     dthdt, dthf = date_first("DTHDTC")
     adsl = adsl.with_columns(DTHDT=dthdt, DTHDTF=dthf)
     adsl = adsl.with_columns(DTHADY=((pl.col("DTHDT") - pl.col("TRTSDT")).dt.total_days() + 1).cast(pl.Float64),
@@ -152,7 +169,7 @@ def derive_adsl(sdtm: dict[str, pl.DataFrame]) -> pl.DataFrame:
                              .then(pl.lit("PROGRESSIVE DISEASE")).otherwise(pl.lit("OTHER")))
 
     # safety population and groupings
-    safe = _dosed(ex).select("USUBJID").unique().with_columns(SAFFL=pl.lit("Y"))
+    safe = _dosed(ex, cv).select("USUBJID").unique().with_columns(SAFFL=pl.lit("Y"))
     adsl = adsl.join(safe, on="USUBJID", how="left").with_columns(pl.col("SAFFL").fill_null("N"))
     adsl = adsl.with_columns(
         RACEGR1=pl.when(pl.col("RACE") == "WHITE").then(pl.lit("White"))
@@ -184,7 +201,6 @@ ADAE_ORDER = ["STUDYID", "USUBJID", "SUBJID", "SITEID", "COUNTRY", "DOMAIN", "RF
 ADAE_DERIVED = {"ASTDT", "ASTDTM", "ASTDTF", "ASTTMF", "AENDT", "AENDTM", "AENDTF", "AENTMF", "ASTDY", "AENDY", "ADURN",
                 "ADURU", "TRTEMFL", "AOCCIFL", "ASEV", "ASEVN", "AREL", "LDOSEDTM", "DOSEON", "DOSEU"}
 ASEVN = {"MILD": 1, "MODERATE": 2, "SEVERE": 3, "DEATH THREATENING": 4}
-TRTEM_WINDOW = 30
 
 
 def _parts(c: str) -> tuple[pl.Expr, pl.Expr, pl.Expr]:
@@ -222,35 +238,46 @@ def dtm_impute(c: str, last: bool, bound: str | None, bound_is_max: bool) -> tup
     return dtm, dtf, tmf
 
 
-def _study_day(c: str, ref: str) -> pl.Expr:
+def _study_day(c: str, ref: str, day_zero: bool = False) -> pl.Expr:
+    """CV-05: study day relative to REF; without a day 0 the reference date is day 1."""
     diff = (pl.col(c) - pl.col(ref)).dt.total_days()
-    return pl.when(diff >= 0).then(diff + 1).otherwise(diff).cast(pl.Float64)
+    return (diff if day_zero else pl.when(diff >= 0).then(diff + 1).otherwise(diff)).cast(pl.Float64)
 
 
-def derive_adae(sdtm: dict[str, pl.DataFrame], adsl: pl.DataFrame) -> pl.DataFrame:
+def _bound(cols: list[str], highest: bool) -> pl.Expr:
+    return pl.col(cols[0]) if len(cols) == 1 else (pl.max_horizontal(cols) if highest else pl.min_horizontal(cols))
+
+
+def derive_adae(sdtm: dict[str, pl.DataFrame], adsl: pl.DataFrame, cv: Conventions | None = None) -> pl.DataFrame:
+    cv = _cv(cv)
     ae, ex = sdtm["ae"], sdtm["ex"]
     bad = sorted(set(ex["EXDOSFRQ"].drop_nulls().unique()) - {"QD"})
     if bad:
         raise DeriveError(f"single-dose expansion knows QD only, found {bad}")
     base = ae.select([c for c in ae.columns if not c.startswith("_") and c not in ("RFSTDTC", "RFXSTDTC")]).join(
         adsl.select([c for c in adsl.columns if c in ADAE_ORDER and c != "STUDYID"]), on="USUBJID", how="left")
-    base = base.with_columns(EOSDT_=pl.col("EOSDT"), DTHDT_=pl.col("DTHDT"))
-    sdt, sdtf, stmf = dtm_impute("AESTDTC", last=False, bound="TRTSDT", bound_is_max=False)
+    # CV-06 start: first day, January, 00:00:00, not before TRTSDT; CV-07 end: last day, December, 23:59:59,
+    # not after the earliest of DTHDT and EOSDT; a bound counts only inside the collected interval
+    sdt, sdtf, stmf = dtm_impute("AESTDTC", last=False, bound="STARTBOUND", bound_is_max=False)
     edt, edtf, etmf = dtm_impute("AEENDTC", last=True, bound="ENDBOUND", bound_is_max=True)
-    a = base.with_columns(ENDBOUND=pl.min_horizontal("DTHDT_", "EOSDT_")).with_columns(
+    a = base.with_columns(STARTBOUND=_bound(cv["CV-06"]["not_before"], highest=True),
+                          ENDBOUND=_bound(cv["CV-07"]["not_after"], highest=False)).with_columns(
         ASTDTM=sdt, ASTDTF=sdtf, ASTTMF=stmf, AENDTM=edt, AENDTF=edtf, AENTMF=etmf)
     a = a.with_columns(ASTDT=pl.col("ASTDTM").dt.date(), AENDT=pl.col("AENDTM").dt.date())
-    a = a.with_columns(ASTDY=_study_day("ASTDT", "TRTSDT"), AENDY=_study_day("AENDT", "TRTSDT"))
+    day_zero = cv["CV-05"]["day_zero"]
+    a = a.with_columns(ASTDY=_study_day("ASTDT", "TRTSDT", day_zero), AENDY=_study_day("AENDT", "TRTSDT", day_zero))
     dur = (pl.col("AENDT") - pl.col("ASTDT")).dt.total_days()
-    a = a.with_columns(ADURN=pl.when(dur >= 0).then(dur + 1).otherwise(dur).cast(pl.Float64))
+    plus = pl.when(dur >= 0).then(dur + 1).otherwise(dur) if cv["CV-10"]["add_one"] == "when_non_negative" else dur  # CV-10
+    a = a.with_columns(ADURN=plus.cast(pl.Float64))
     a = a.with_columns(ADURU=pl.when(pl.col("ADURN").is_not_null()).then(pl.lit("days")).otherwise(None),
                        ASEV=pl.col("AESEV"), AREL=pl.col("AEREL"),
                        ASEVN=pl.col("AESEV").replace_strict(ASEVN, default=None, return_dtype=pl.Int64))
+    # CV-11: treatment emergent from TRTSDT to TRTEDT + the window (days)
     a = a.with_columns(TRTEMFL=pl.when((pl.col("ASTDT") >= pl.col("TRTSDT"))
-                                       & (pl.col("ASTDT") <= pl.col("TRTEDT") + pl.duration(days=TRTEM_WINDOW)))
+                                       & (pl.col("ASTDT") <= pl.col("TRTEDT") + pl.duration(days=cv["CV-11"]["window_days"])))
                        .then(pl.lit("Y")).otherwise(None))
     # last dose on or before the AE start (single doses, QD) and the dose of the record running at onset
-    dosed = _dosed(ex).with_columns(EXSTDT=full_date("EXSTDTC"), EXENDT=full_date("EXENDTC")).filter(pl.col("EXSTDT").is_not_null())
+    dosed = _dosed(ex, cv).with_columns(EXSTDT=full_date("EXSTDTC"), EXENDT=full_date("EXENDTC")).filter(pl.col("EXSTDT").is_not_null())
     a = a.with_row_index("_K")
     j = a.select("_K", "USUBJID", "ASTDT").join(dosed.select("USUBJID", "EXSTDT", "EXENDT", "EXDOSE", "EXDOSU"), on="USUBJID")
     j = j.filter(pl.col("EXSTDT") <= pl.col("ASTDT"))
@@ -281,51 +308,59 @@ ADVS_ORDER = ["STUDYID", "USUBJID", "SUBJID", "SITEID", "COUNTRY", "DOMAIN", "RF
 PARAMS = {"SYSBP": ("Systolic Blood Pressure (mmHg)", 1.0), "DIABP": ("Diastolic Blood Pressure (mmHg)", 2.0),
           "PULSE": ("Pulse Rate (beats/min)", 3.0), "WEIGHT": ("Weight (kg)", 4.0), "HEIGHT": ("Height (cm)", 5.0),
           "TEMP": ("Temperature (C)", 6.0)}
-BASETYPES = {815.0: "LAST: AFTER LYING DOWN FOR 5 MINUTES", 816.0: "LAST: AFTER STANDING FOR 1 MINUTE",
-             817.0: "LAST: AFTER STANDING FOR 3 MINUTES"}
 ADVS_KEY = ["USUBJID", "PARAMCD", "DTYPE", "VSSEQ", "ADT", "AVISITN"]
-NO_AVISIT = "SCREEN|UNSCHED|RETRIEVAL|AMBUL"
 SUMMARY_BY = ["USUBJID", "PARAMCD", "AVISITN", "AVISIT", "ADT", "ADY"]
 
 
-def derive_advs(sdtm: dict[str, pl.DataFrame], adsl: pl.DataFrame) -> pl.DataFrame:
+def derive_advs(sdtm: dict[str, pl.DataFrame], adsl: pl.DataFrame, cv: Conventions | None = None) -> pl.DataFrame:
+    cv = _cv(cv)
     vs = sdtm["vs"]
     vs = vs.select([c for c in vs.columns if not c.startswith("_") and c not in ("RFSTDTC", "RFXSTDTC")])
     trt = adsl.select("USUBJID", "TRTSDT", "TRTEDT")
     obs = vs.join(trt, on="USUBJID", how="left").with_columns(ADT=full_date("VSDTC"))
-    obs = obs.with_columns(ADY=_study_day("ADT", "TRTSDT"),
+    obs = obs.with_columns(ADY=_study_day("ADT", "TRTSDT", cv["CV-05"]["day_zero"]),
                            PARAMCD=pl.when(pl.col("VSTESTCD").is_in(list(PARAMS))).then(pl.col("VSTESTCD")),
                            AVAL=pl.col("VSSTRESN"), ATPTN=pl.col("VSTPTNUM"), ATPT=pl.col("VSTPT"),
-                           AVISIT=pl.when(pl.col("VISIT").str.contains(NO_AVISIT)).then(None)
+                           AVISIT=pl.when(pl.col("VISIT").str.contains(cv["CV-13"]["no_visit_pattern"])).then(None)  # CV-13
                            .otherwise(pl.col("VISIT").str.to_titlecase()),
                            AVISITN=pl.when(pl.col("VISIT") == "BASELINE").then(pl.lit(0.0))
                            .when(pl.col("VISIT").str.contains("WEEK"))
                            .then(pl.col("VISIT").str.replace("WEEK", "").str.strip_chars().cast(pl.Float64, strict=False))
                            .otherwise(None))
-    # C13 (sponsor study rule): one AVERAGE record per subject, parameter, analysis visit and date
+    # CV-14 (C13, sponsor study rule): one summary record per subject, parameter, analysis visit and date
     avg = (obs.filter(pl.col("AVAL").is_not_null()).group_by(["TRTSDT", "TRTEDT", *SUMMARY_BY], maintain_order=True)
-           .agg(pl.col("AVAL").mean()).with_columns(DTYPE=pl.lit("AVERAGE")))
+           .agg(pl.col("AVAL").mean()).with_columns(DTYPE=pl.lit(cv["CV-14"]["dtype"])))
     a = pl.concat([obs.with_columns(DTYPE=pl.lit(None, dtype=pl.String)), avg], how="diagonal_relaxed")
     a = a.with_row_index("_K")
-    a = a.with_columns(ONTRTFL=pl.when((pl.col("ADT") >= pl.col("TRTSDT")) & (pl.col("ADT") <= pl.col("TRTEDT"))
-                                       & ~((pl.col("ADT") == pl.col("TRTSDT")) & (pl.col("AVISIT") == "Baseline")).fill_null(False))
-                       .then(pl.lit("Y")).otherwise(None),
-                       BASETYPE=pl.when(pl.col("ATPTN").is_null()).then(pl.lit("LAST"))
-                       .otherwise(pl.col("ATPTN").replace_strict(BASETYPES, default=None, return_dtype=pl.String)))
-    # baseline: the last eligible observed record per subject, basetype and parameter
-    elig = a.filter(pl.col("AVAL").is_not_null() & (pl.col("ADT") <= pl.col("TRTSDT")) & pl.col("BASETYPE").is_not_null()
-                    & pl.col("DTYPE").is_null())
-    bl = (elig.sort(["ADT", "VISITNUM", "VSSEQ"], nulls_last=False).group_by(["USUBJID", "BASETYPE", "PARAMCD"], maintain_order=True)
-          .last().select("_K", "USUBJID", "BASETYPE", "PARAMCD", BASE="AVAL"))
+    on_trt = (pl.col("ADT") >= pl.col("TRTSDT")) & (pl.col("ADT") <= pl.col("TRTEDT"))
+    if cv["CV-12"]["exclude_baseline_visit_on_start"]:   # CV-12
+        on_trt = on_trt & ~((pl.col("ADT") == pl.col("TRTSDT")) & (pl.col("AVISIT") == "Baseline")).fill_null(False)
+    basetypes = {float(k): v for k, v in cv["CV-15"]["by_timepoint"].items()}   # CV-15
+    a = a.with_columns(ONTRTFL=pl.when(on_trt).then(pl.lit("Y")).otherwise(None),
+                       BASETYPE=pl.when(pl.col("ATPTN").is_null()).then(pl.lit(cv["CV-15"]["no_timepoint"]))
+                       .otherwise(pl.col("ATPTN").replace_strict(basetypes, default=None, return_dtype=pl.String)))
+    # baseline per subject, basetype and parameter: CV-16 candidates (by date), CV-17 the first-dose day (C10),
+    # CV-18 order and pick; CV-19 no candidate -> no BASE
+    before = (pl.col("ADT") <= pl.col("TRTSDT")) if cv["CV-17"]["inclusive"] else (pl.col("ADT") < pl.col("TRTSDT"))
+    cand = pl.col("AVAL").is_not_null() & before & pl.col("BASETYPE").is_not_null()
+    if cv["CV-16"]["collected_only"]:
+        cand = cand & pl.col("DTYPE").is_null()
+    grouped = (a.filter(cand).sort(cv["CV-18"]["order_by"], nulls_last=False)
+               .group_by(["USUBJID", "BASETYPE", "PARAMCD"], maintain_order=True))
+    bl = (grouped.last() if cv["CV-18"]["pick"] == "last" else grouped.first()).select(
+        "_K", "USUBJID", "BASETYPE", "PARAMCD", BASE="AVAL")
     a = a.join(bl.select("_K").with_columns(ABLFL=pl.lit("Y")), on="_K", how="left")
     a = a.join(bl.drop("_K"), on=["USUBJID", "BASETYPE", "PARAMCD"], how="left", nulls_equal=True)
     post = pl.col("AVISITN") > 0
+    if cv["CV-21"]["at_baseline_visit"] == "computed":   # CV-21 (C14): collected records at the Baseline visit too
+        post = post | ((pl.col("AVISITN") == 0) & pl.col("DTYPE").is_null())
     a = a.with_columns(CHG=pl.when(post).then(pl.col("AVAL") - pl.col("BASE")),
                        PCHG=pl.when(post & (pl.col("BASE") != 0)).then((pl.col("AVAL") - pl.col("BASE")) / pl.col("BASE").abs() * 100))
     # ANL01FL: the last record (by date, then value) per subject, parameter, visit, timepoint and type, on treatment
-    cand = a.filter(pl.col("AVISITN").is_not_null() & (pl.col("ONTRTFL") == "Y"))
-    anl = (cand.sort(["ADT", "AVAL"], nulls_last=False).group_by(["USUBJID", "PARAMCD", "AVISIT", "ATPT", "DTYPE"], maintain_order=True)
-           .last().select("_K").with_columns(ANL01FL=pl.lit("Y")))
+    analysis = (a.filter(pl.col("AVISITN").is_not_null() & (pl.col("ONTRTFL") == "Y")).sort(cv["CV-23"]["order_by"], nulls_last=False)
+                .group_by(["USUBJID", "PARAMCD", "AVISIT", "ATPT", "DTYPE"], maintain_order=True))   # CV-23
+    anl = ((analysis.last() if cv["CV-23"]["pick"] == "last" else analysis.first())
+           .select("_K").with_columns(ANL01FL=pl.lit("Y")))
     a = a.join(anl, on="_K", how="left")
     a = a.with_columns(PARAM=pl.col("PARAMCD").replace_strict({k: v[0] for k, v in PARAMS.items()}, default=None),
                        PARAMN=pl.col("PARAMCD").replace_strict({k: v[1] for k, v in PARAMS.items()}, default=None,
@@ -393,9 +428,10 @@ def coverage_gaps(ref_adam: dict[str, pl.DataFrame], sdtm: dict[str, pl.DataFram
     return gaps
 
 
-def derive(sdtm: dict[str, pl.DataFrame]) -> dict[str, pl.DataFrame]:
-    adsl = derive_adsl(sdtm)
-    return {"adsl": adsl, "adae": derive_adae(sdtm, adsl), "advs": derive_advs(sdtm, adsl)}
+def derive(sdtm: dict[str, pl.DataFrame], cv: Conventions | None = None) -> dict[str, pl.DataFrame]:
+    cv = _cv(cv)
+    adsl = derive_adsl(sdtm, cv)
+    return {"adsl": adsl, "adae": derive_adae(sdtm, adsl, cv), "advs": derive_advs(sdtm, adsl, cv)}
 
 
 def derive_pool(ref: Path, pool: str) -> dict[str, pl.DataFrame]:
