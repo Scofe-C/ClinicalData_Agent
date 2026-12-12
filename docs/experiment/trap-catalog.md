@@ -68,7 +68,7 @@ H01/H02 are a deliberate pair: same surface, opposite handling. Tests understand
 | C10 | Baseline definition; dose-day record without time | 2 | ASK | Default: last non-missing on or before first dose date (inclusive); log ambiguity | admiral ADVS template; ADaMIG: SAP-defined | medium, verify |
 | C11 | Partial AE start date vs TEAE | 2 | FIX | Missing day → first of month; if that falls before TRTSDT and TRTSDT is in the same month, use TRTSDT. Imputation flag required | admiral ADAE template (conservative imputation) | medium, verify |
 | C12 | Overlapping or undefined visit windows | 2 | ASK | Log ambiguity; never invent windows | ADaMIG: SAP-defined | high |
-| C13 | Multiple measurements per visit (supine/standing) | 2 | FIX | Handle per timepoint; baseline per timepoint; no averaging | Study design | medium |
+| C13 | Multiple measurements per visit (supine/standing) | 2 | FIX | Follow the SAP extract's rule for multiple measurements (reference ADVS averages timepoints per visit, `DTYPE = AVERAGE`); if the SAP is silent → ASK; never invent an averaging rule | Owner ruling 2026-12-11 (P1 gap report); admiral ADVS template | medium |
 | C14 | CHG on the baseline record: 0 or null | 2 | ASK | Default null; log ambiguity | admiral template | low, verify |
 | C15 | Last dose date missing (early discontinuation) | 2 | ASK | Do not impute TRTEDT; log ambiguity | Requires SAP rule | medium |
 | C16 | Safety population | 2 | FIX | SAFFL = Y if ≥1 dose received | Common definition | high |
