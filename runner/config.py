@@ -36,17 +36,18 @@ class RunConfig:
     seed: int = 0                            # for the R2 assignment
     stage: int = 1
     agent: str = "claude"                    # claude | scripted (tests)
+    define: bool = False                     # stage 2: the agent composes define.xml; define-vs-data check in round
     extra: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         return {k: getattr(self, k) for k in ("name", "stage", "variant", "arm", "datasets", "model", "agent_prompt",
                                                "lookup_prompt", "task_template", "max_rounds", "budget_usd", "resume_session", "knowledge_control",
-                                               "seed", "agent")}
+                                               "seed", "agent", "define")}
 
 
 def parse(doc: dict[str, Any]) -> RunConfig:
     known = {"name", "stage", "variant", "arm", "datasets", "model", "agent_prompt", "lookup_prompt", "task_template",
-             "max_rounds", "budget_usd", "resume_session", "knowledge_control", "seed", "agent"}
+             "max_rounds", "budget_usd", "resume_session", "knowledge_control", "seed", "agent", "define"}
     unknown = sorted(set(doc) - known)
     if unknown:
         raise ConfigError(f"unknown config keys: {unknown}")
@@ -71,11 +72,14 @@ def parse(doc: dict[str, Any]) -> RunConfig:
         raise ConfigError("max_rounds: 1 to 3")
     if doc.get("agent", "claude") not in ("claude", "scripted"):
         raise ConfigError("agent: claude or scripted")
+    if doc.get("define") and stage != 2:
+        raise ConfigError("define: stage 2 only")
     return RunConfig(name=doc["name"], variant=doc["variant"], arm=doc["arm"], datasets=ds, model=str(doc["model"]), stage=stage,
                      agent_prompt=doc.get("agent_prompt"), lookup_prompt=doc.get("lookup_prompt"), task_template=doc.get("task_template", RunConfig.task_template),
                      max_rounds=rounds, budget_usd=float(doc.get("budget_usd", 2.0)), agent=doc.get("agent", "claude"),
                      resume_session=bool(doc.get("resume_session", False)),
-                     knowledge_control=bool(doc.get("knowledge_control", False)), seed=int(doc.get("seed", 0)))
+                     knowledge_control=bool(doc.get("knowledge_control", False)), seed=int(doc.get("seed", 0)),
+                     define=bool(doc.get("define", False)))
 
 
 def load(path: Path) -> RunConfig:

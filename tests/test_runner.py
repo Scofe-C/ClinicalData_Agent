@@ -297,7 +297,7 @@ def test_config_errors(doc: dict[str, Any]) -> None:
 def test_agent_visible_text_is_neutral(tmp_path: Path, ref: Path) -> None:
     texts = [(loop.REPO / "agent" / "prompts" / n).read_text(encoding="utf-8")
              for n in ("sdtm-mapper.v1.md", "knowledge-lookup.v1.md", "task-stage1.v1.md", "adam-deriver.v1.md",
-                       "task-stage2.v1.md", "task-stage2.v2.md", "task-stage2.v3.md", "task-stage2.v4.md")] + [task.lookup("dm")]
+                       "task-stage2.v1.md", "task-stage2.v2.md", "task-stage2.v3.md", "task-stage2.v4.md", "task-stage2.v5.md")] + [task.lookup("dm")]
     texts += [task.compose("adsl", 1, 3, knowledge=False, checks=({"status": "succeeded", "issues": []}, None), previous=None,
                            counterexamples=None, template=loop.REPO / "agent" / "prompts" / "task-stage2.v1.md",
                            conformance="ADaM checks")]
@@ -625,3 +625,87 @@ def test_session_ended_by_the_service_invalidates(good_record: dict[str, Any]) -
     bad = copy.deepcopy(good_record)
     bad["rounds"][0]["sessions"][0]["api_error"] = "usage_limit_reached"
     assert any("ended by the service (usage_limit_reached)" in r for r in loop.validate(bad))
+
+
+# --------------------------------------------------------------------------- define (stage 2, define: true)
+ADSL_DEFINE_SPEC = """yamaa: "1.0"
+type: spec
+model: ADaM
+domain: ADSL
+keys: [USUBJID]
+submission: {label: Subject-Level Analysis Dataset, class: SUBJECT LEVEL ANALYSIS DATASET, structure: One record per subject, repeating: false}
+input:
+  DM: ../inputs/sdtm/dm.parquet
+base: DM
+output:
+  path: ../output/adsl.parquet
+  columns: [STUDYID, USUBJID, SEX]
+columns:
+  - {name: STUDYID, type: str, label: Study, derivation: "'S'", submission: {core: Req, mandatory: true, length: 1, origins: [{type: Assigned}]}}
+  - {name: USUBJID, type: str, label: Subject, derivation: DM.USUBJID, submission: {core: Req, mandatory: true, length: 3, origins: [{type: Predecessor, description: DM.USUBJID}]}}
+  - {name: SEX, type: str, label: Sex, derivation: DM.SEX, submission: {core: Perm, mandatory: false, length: 1, %s origins: [{type: Predecessor, description: DM.SEX}]}}
+"""
+PROJECT = """yamaa: "1.0"
+type: project
+codelists: [ct.yaml]
+study: {id: S, name: S, description: Test study, protocol_name: S}
+adam:
+  specs: [adsl.yaml]
+  standards:
+    - {name: ADaMIG, version: "1.3", status: Final}
+  define: ../output/define.xml
+  transport: dataset_json
+"""
+CT = """yamaa: "1.0"
+type: codelists
+codelists:
+  - {id: SEX, name: Sex, items: [{value: F}, {value: M}]}
+"""
+
+
+def step_define(codelist: bool, project: bool = True) -> Any:
+    def f(b: sandbox.Box, i: int, prompt: str) -> None:
+        if i == 0:
+            (b.box / "specs" / "adsl.yaml").write_text(ADSL_DEFINE_SPEC % ("codelist: SEX," if codelist else ""), encoding="utf-8")
+            if project:
+                (b.box / "specs" / "project.yaml").write_text(PROJECT, encoding="utf-8")
+                (b.box / "specs" / "ct.yaml").write_text(CT, encoding="utf-8")
+        c = card([("adsl", "S02", "SEX")]) | {"stage": 2, "dataset": "adsl"}
+        (b.box / "cards" / "adsl").mkdir(parents=True, exist_ok=True)
+        (b.box / "cards" / "adsl" / "step.json").write_text(json.dumps(c), encoding="utf-8")
+    return f
+
+
+def test_define_is_composed_checked_and_compared(ref2: Path, runkw: dict[str, Any]) -> None:
+    rec = loop.run(cfg(stage=2, datasets=["adsl"], max_rounds=1, define=True, task_template="agent/prompts/task-stage2.v5.md"),
+                   ScriptedAgent(step_define(codelist=False)), ref2, **runkw)
+    d = rec["rounds"][0]["define"]
+    assert rec["rounds"][0]["engine"]["status"] == "succeeded"
+    assert d["check"]["composed"] and d["check"]["findings"] == {}
+    assert d["check"]["coverage"]["ADSL"] == {"columns": 3, "described": 3, "with_length": 3, "with_codelist": 0,
+                                              "derived_with_method": 0, "mandatory": 2, "keys": 1}
+    assert d["agree"]["define_present"] and d["agree"]["total"]["described"] == {"checked": 3, "agree": 3}
+    assert d["agree"]["total"]["keys"] == {"checked": 1, "agree": 1}
+    assert rec["config"]["define"] is True
+
+
+def test_a_declared_codelist_is_enforced_by_the_engine(ref2: Path, runkw: dict[str, Any]) -> None:
+    # the collected SEX holds a lowercase "f": a codelist of F and M makes the run fail (CT-7), so no define is composed
+    rec = loop.run(cfg(stage=2, datasets=["adsl"], max_rounds=1, define=True, task_template="agent/prompts/task-stage2.v5.md"),
+                   ScriptedAgent(step_define(codelist=True)), ref2, **runkw)
+    assert rec["rounds"][0]["engine"]["status"] == "failed" and not rec["rounds"][0]["define"]["check"]["composed"]
+
+
+def test_missing_define_is_a_finding_the_agent_sees(ref2: Path, runkw: dict[str, Any]) -> None:
+    agent = ScriptedAgent(step_define(codelist=False, project=False))
+    rec = loop.run(cfg(stage=2, datasets=["adsl"], max_rounds=1, define=True, task_template="agent/prompts/task-stage2.v5.md"),
+                   agent, ref2, **runkw)
+    d = rec["rounds"][0]["define"]
+    assert not d["check"]["composed"] and d["check"]["findings"] == {"DEFINE-DD10": 1}
+    assert d["agree"] == {"define_present": False, "total": d["agree"]["total"], "agreement": 0.0}
+    assert "DEFINE-DD10" in agent.prompts[1]
+
+
+def test_define_config_is_stage2_only() -> None:
+    with pytest.raises(config.ConfigError, match="stage 2 only"):
+        cfg(define=True)

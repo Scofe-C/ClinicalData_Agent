@@ -47,7 +47,8 @@ LOCK = REPO / "docs" / "experiment" / "test-ledger-stage2.lock"
 POOLS = {"dev": "pool80", "test": "test80"}
 SOURCES = ["datagen/stage2_ledger.py", "datagen/reference_derive_adam.py", "datagen/variable_coverage_adam.yaml",
            "datagen/zero_diff_scope.yaml", "pipeline/sap/extract.md", "eval/diff.py", "agent/metrics/stage2-v1.yaml",
-           "datagen/conventions.py", "pipeline/conventions/study-conventions.yaml"]
+           "datagen/conventions.py", "pipeline/conventions/study-conventions.yaml", "tools/define_check.py",
+           "eval/define_agree.py", "eval/reasons.py"]
 DATASETS = ("adsl", "adae", "advs")
 KEYS = {"adsl": ["USUBJID"], "adae": ["USUBJID", "AESEQ"], "advs": ra.ADVS_KEY}
 C15_VARS = ["TRTEDT", "TRTEDTM", "TRTETMF", "TRTDURD"]

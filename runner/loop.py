@@ -65,6 +65,24 @@ def _reasons(output: Path, vp: Any, task_ds: list[str], sealed: bool) -> dict[st
     return {k: reg[k] for k in ("cells_differing", "by_reason")} if sealed else reg
 
 
+def _define_record(final: dict[str, Any], vp: Any, task_ds: list[str], ref: Path, sealed: bool) -> dict[str, Any]:
+    """Values-free define results of a round: the in-round check (rule counts, coverage) and the judge-side agreement
+    with the expected data (eval.define_agree); on the sealed test variant totals only."""
+    from eval import define_agree
+
+    d = final["define"]
+    check_part = {"composed": d["composed"], "rule_status_counts": d["rule_status_counts"],
+                  "findings": {i["core_id"]: i["issues"] for i in d["issues"]} if not sealed else len(d["issues"]),
+                  "coverage": d["coverage"]}
+    expected = {ds: df for ds, df in diff.load_dir(vp.expected).items() if ds in task_ds}
+    cmp = diff.compare(expected, diff.load_dir(vp.expected), datasets=task_ds)
+    pilot = next(iter(sorted((ref / "study-docs").glob("*/define.xml"))), None)
+    agreement = define_agree.agree(final["output"].parent / "define.xml", expected,
+                                   {ds: x.cols for ds, x in cmp.datasets.items()}, define_agree.pilot_codelist_variables(pilot))
+    return {"check": check_part, "agree": {k: agreement[k] for k in ("define_present", "total", "agreement")} if not sealed
+            else {"agreement": agreement["agreement"]}}
+
+
 def adam_conformance(sdtm_dir: Path, adam_inputs: Path | None = None) -> CoreFn:
     """Stage 2: the ADaM conformance subset (CORE has no ADaMIG rules, K39), with the run's SDTM for DM checks and
     the input ADSL (ADAE and ADVS tasks) for the checks against ADSL."""
@@ -115,8 +133,23 @@ def r2_conditions(cfg: RunConfig) -> dict[str, str]:
     return {ds: ("knowledge" if i < half else "retry") for i, ds in enumerate(order)}
 
 
-def check(b: sandbox.Box, dataset: str, datasets: list[str], where: Path, core_fn: CoreFn) -> dict[str, Any]:
-    """Run the agent's spec (or project) as the runner, snapshot the task's outputs, run CORE on them."""
+DEFINE_CREATED = "2026-01-01T00:00:00"   # fixed creation time: the composed define.xml is reproducible
+
+
+def _define_path(project: Path) -> Path | None:
+    """Where the project's adam section publishes define.xml (relative to the project file)."""
+    try:
+        doc = yaml.safe_load(project.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError, UnicodeDecodeError):
+        return None
+    target = ((doc.get("adam") or {}) if isinstance(doc, dict) else {}).get("define")
+    return (project.parent / target) if isinstance(target, str) else None
+
+
+def check(b: sandbox.Box, dataset: str, datasets: list[str], where: Path, core_fn: CoreFn,
+          define: bool = False) -> dict[str, Any]:
+    """Run the agent's spec (or project) as the runner, snapshot the task's outputs, run CORE on them. With DEFINE
+    (stage 2), also compose the project's define.xml and add the define-vs-data findings to the conformance summary."""
     where.mkdir(parents=True, exist_ok=True)
     target = "specs/project.yaml" if (b.box / "specs" / "project.yaml").is_file() else f"specs/{dataset}.yaml"
     for p in (b.box / "output").glob("*.parquet"):
@@ -140,12 +173,34 @@ def check(b: sandbox.Box, dataset: str, datasets: list[str], where: Path, core_f
             core_summary = core_fn(out, where / "core-report.json")
         except Exception as exc:   # noqa: BLE001 - recorded; a run without CORE is invalid
             core_error = f"{type(exc).__name__}: {exc}"
+    define_summary = None
+    if define:
+        define_summary = _define_round(b, where, out, datasets)
+        if core_summary is not None:   # the agent sees define findings with the ADaM checks
+            core_summary = core_summary | {"issues": [*core_summary.get("issues", []), *define_summary["issues"]]}
     cards = where / "cards"
     for ds in datasets:
         src = b.box / "cards" / ds
         if src.is_dir():
             shutil.copytree(src, cards / ds, dirs_exist_ok=True)
-    return {"engine": engine, "core": core_summary, "core_error": core_error, "output": out, "cards": cards, "target": target}
+    return {"engine": engine, "core": core_summary, "core_error": core_error, "output": out, "cards": cards, "target": target,
+            "define": define_summary}
+
+
+def _define_round(b: sandbox.Box, where: Path, out: Path, datasets: list[str]) -> dict[str, Any]:
+    """Compose the agent's define.xml (as the runner, like the engine run) and check it against the round's data."""
+    from tools import define_check
+
+    project = b.box / "specs" / "project.yaml"
+    composed = None
+    if project.is_file() and (target := _define_path(project)) is not None:
+        target.unlink(missing_ok=True)
+        _, res, _ = sandbox.run_tool(b, "engine", "submission", "specs/project.yaml", "--section", "adam",
+                                     "--created", DEFINE_CREATED)
+        if target.is_file() and (res or {}).get("status") == "succeeded":
+            composed = where / "define.xml"
+            shutil.copy2(target, composed)
+    return define_check.validate(composed, out, where / "define-report.json", datasets) | {"composed": composed is not None}
 
 
 def card_status(cards: Path, dataset: str) -> str:
@@ -247,7 +302,7 @@ def run(cfg: RunConfig, agent: Any, ref: Path, *, runs_root: Path | None = None,
             done: list[str] = []          # this round's mapper transcripts, for per-session usage deltas
             for s, checks in ((1, None), (2, "checks")):
                 if checks:
-                    first = check(b, ds, task_ds, rdir / "checks", core_fn)
+                    first = check(b, ds, task_ds, rdir / "checks", core_fn, cfg.define)
                     engines.append(first["engine"])
                     checks_arg = (first["engine"], first["core"])
                 else:
@@ -272,7 +327,7 @@ def run(cfg: RunConfig, agent: Any, ref: Path, *, runs_root: Path | None = None,
                                                                          "resumed": sid is not None and s == 2,
                                                                          "wall_s": round(turn.wall_s, 1),
                                                                          "returncode": turn.returncode})
-            final = check(b, ds, task_ds, rdir / "final", core_fn)
+            final = check(b, ds, task_ds, rdir / "final", core_fn, cfg.define)
             engines.append(final["engine"])
             ev = diff.evaluate(final["output"], vp.expected, vp.ledger, final["cards"],
                                None if sealed else rdir / "eval", allow_test=sealed, datasets=task_ds)
@@ -291,6 +346,7 @@ def run(cfg: RunConfig, agent: Any, ref: Path, *, runs_root: Path | None = None,
                            "instances": [{k: i[k] for k in ("trap_id", "handling", "value_ok", "card", "pass")}
                                          for i in ev.get("instances", []) if i.get("attempted", True)],
                            "reasons": _reasons(final["output"], vp, task_ds, sealed),
+                           **({"define": _define_record(final, vp, task_ds, ref, sealed)} if cfg.define else {}),
                            "accepted": passed})
             if passed:
                 break

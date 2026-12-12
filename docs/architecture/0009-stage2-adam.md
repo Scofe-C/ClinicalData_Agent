@@ -138,3 +138,30 @@ the trap catalog would read it, and each stage-2 ASK trap would leave exactly on
 | Windows/Linux parity | 24 results, 0 differences | `tools.parity compare` |
 | Path scan | 0 findings | `tools.check_no_local_paths` |
 | Open (owner decision 2026-12-12) | ADVS has no valid run; D-019 wording and the baseline rule wait for expert answers; no reruns until then | `docs/experiment/expert-questions.md` |
+
+## Addendum (2026-12-12, after the gate): define-vs-data check and difference-reason register
+Taken from the comparison with R Consortium Submissions Pilot 7 (same engine; reproduction of submitted data).
+- **Difference-reason register** (`eval.reasons`). Every differing cell of a round gets one reason, in order: trap
+  cell (TRAP_MISHANDLED), an upstream variable of the same record differs (CASCADE), a root difference under an open
+  study convention (INPUT_AMBIGUOUS, with the CV ids), missing column or record (OUTPUT_MISSING), the judge's
+  `judge.yaml` (CLAUDE.md causes), else UNATTRIBUTED. Written per round by the runner (values-free; totals only on
+  test); `--backfill` recomputes earlier runs. Backfill of the 8 stage-2 dev runs: 0 unattributed cells.
+  Cascades are checked before conventions; otherwise CHG differences caused by BASE are blamed on CV-21 (C14).
+- **Agent-written define** (owner decision: the agent declares the metadata). yamaa specs carry define metadata
+  (column `submission`: core, mandatory, length, significant_digits, codelist, origins, method; dataset submission and
+  keys). Spike findings: in ADaM every column needs `core` (Req, Cond or Perm) and an explicit `mandatory`; floats need
+  `length` and `significant_digits`; an Assigned origin takes no source; the engine enforces mandatory (SUB-11),
+  codelists (CT-7), lengths (CHECK-8) and keys at run time; `yamaa submission` needs `define` and `transport`.
+  - `ctool engine submission` composes the project's define.xml (agent tool; paths confined like `run`).
+  - `tools.define_check`: define-vs-data consistency read from the two artifacts only (DEFINE-DD01..DD10: dataset and
+    column coverage, mandatory, keys, length, codelist, data type, origin/method, no define). The runner composes the
+    define after each engine run and adds the findings to the round's conformance summary (the agent sees them).
+  - `eval.define_agree` (judge-side, never shown): the agent's define against the expected data: described, type,
+    length, mandatory, codelist (where the pilot ADaM define binds one; that define overlaps our data only partly,
+    ADSL 19 of 48 variables), keys.
+  - Enabled per run config (`define: true`, stage 2, task-stage2.v5); earlier runs stay comparable.
+  - Pre-registered as M6 (define consistency) and M7 (define agreement) in `agent/metrics/stage2-v1.yaml`; the stage-2
+    lock now also covers `tools/define_check.py`, `eval/define_agree.py` and `eval/reasons.py`.
+- **Not taken (noted for later):** Pilot 7's layered specs across data cuts map onto a dataset layer below the study
+  conventions file; its pairing fallback for records without a unique key (row number over a stated order, or a
+  multiset comparison) would change `eval/diff.py`, which is sealed. Neither is needed for the current single cut.

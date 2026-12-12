@@ -58,7 +58,7 @@ def main(argv: list[str]) -> int:
 def _dispatch(argv: list[str], root: Path, home: Path, confine: object, entry: dict) -> int:
     module = importlib.import_module(TOOLS[argv[0]])
     args = argv[1:]
-    if argv[0] == "engine" and len(args) >= 2 and args[0] in ("check", "run"):
+    if argv[0] == "engine" and len(args) >= 2 and args[0] in ("check", "run", "submission"):
         try:
             confine.check_spec(Path(args[1]), root)
         except confine.ConfineError as exc:

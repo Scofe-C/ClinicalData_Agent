@@ -171,6 +171,23 @@ def cmd_run(spec: Path, save: bool) -> dict[str, Any]:
     return res
 
 
+def cmd_submission(project: Path, section: str | None, created: str | None) -> dict[str, Any]:
+    """Compose a project's submission: each section's transport files and its define.xml (yamaa submission)."""
+    res = _base("submission")
+    res["spec"] = _spec_arg(project)
+    if not _is_project(project):
+        res.update(status="error", message="submission takes a project file (type: project)", issues=[])
+        return res
+    try:
+        sub = yamaa.project(res["spec"]).submission(section, created=created)
+        res.update(status=sub.status, issues=table_rows(sub.issues))
+        if sub.status == "succeeded":
+            res["saved"] = sub.save()
+    except yamaa.Error as e:
+        res.update(status="error", message=str(e), issues=table_rows(e.issues))
+    return res
+
+
 def exit_code(result: dict[str, Any]) -> int:
     ok = result.get("status") == "succeeded" and not _has_errors(result.get("issues", []))
     return 0 if ok else 1
@@ -187,7 +204,11 @@ def main(argv: list[str] | None = None) -> int:
     p_run = sub.add_parser("run", help="run a spec")
     p_run.add_argument("spec", type=Path)
     p_run.add_argument("--save", action="store_true", help="write declared outputs")
-    for p in (p_self, p_chk, p_run):
+    p_sub = sub.add_parser("submission", help="compose a project's define.xml and transport files")
+    p_sub.add_argument("spec", type=Path, help="project file")
+    p_sub.add_argument("--section", choices=["sdtm", "adam", "send"])
+    p_sub.add_argument("--created", help="creation time written into define.xml (ISO 8601); fixed for reproducible files")
+    for p in (p_self, p_chk, p_run, p_sub):
         p.add_argument("--out", type=Path, help="also write the JSON result to this file")
     args = parser.parse_args(argv)
 
@@ -195,6 +216,8 @@ def main(argv: list[str] | None = None) -> int:
         result = cmd_selftest()
     elif args.command == "check":
         result = cmd_check(args.spec)
+    elif args.command == "submission":
+        result = cmd_submission(args.spec, args.section, args.created)
     else:
         result = cmd_run(args.spec, args.save)
 

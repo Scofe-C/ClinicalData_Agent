@@ -20,7 +20,7 @@ design:
     r2_condition: {knowledge: knowledge layer at R2, retry: plain second attempt}   # seeded half per run, as stage 1
     model: {primary: sonnet, reference: opus on a subset}
   fixed:
-    harness: task-stage2 (v4 from 2026-12-12; version recorded in the run) + ctool schema + resumed in-round session
+    harness: task-stage2 (v4 from 2026-12-12; v5 for runs with define enabled, the agent composing define.xml; version recorded in the run) + ctool schema + resumed in-round session
     agent_prompt: agent/prompts/adam-deriver.v1.md
     conformance: tools.adam_checks (ADaM CR v5.0 / ADaMIG v1.3 subset) in place of CORE (CORE 1.0.0 has no ADaM rules)
     max_rounds: 3
@@ -49,6 +49,15 @@ primary_metrics:
   M5_acceptance:
     definition: the round is accepted (zero difference in scope, valid card, every attempted trap instance passed)
     reported: accepted at R1; rounds used; never accepted; ended with values correct and only the card failing (owner ruling P4b U6)
+  # added 2026-12-12 before any stage-2 test run (owner-approved re-lock); runs with define enabled (task-stage2.v5) only
+  M6_define_consistency:
+    definition: the final round's define.xml is composed and the define-vs-data check (tools.define_check, rules DEFINE-DD01..DD10) reports no issue
+    also_reported: findings per rule; coverage (columns described, with length, with codelist, derived with a method, mandatory, keys)
+    note: in-round feedback (the agent sees the findings with the ADaM checks); not part of acceptance (M5)
+  M7_define_agreement:
+    definition: agreeing checks / checks of the agent's define.xml against the expected data (eval.define_agree; judge-side, never shown to agents)
+    checks: described, type, length, mandatory, codelist (where the pilot ADaM define binds one), keys
+    reported_at: [final round]
 
 comparisons:
   knowledge_effect:
@@ -62,7 +71,8 @@ comparisons:
   interval: percentile bootstrap of the mean, 10000 resamples, seed 20261212
   tests: none confirmatory; any p-value shown is labelled exploratory
 
-secondary_metrics: [cost_usd, output_tokens, wall time, engine calls, engine issue codes, ADaM check findings, sessions out of budget]
+secondary_metrics: [cost_usd, output_tokens, wall time, engine calls, engine issue codes, ADaM check findings, sessions out of budget,
+                    "difference reasons by category (eval.reasons - TRAP_MISHANDLED, CASCADE, INPUT_AMBIGUOUS, OUTPUT_MISSING, judge causes, UNATTRIBUTED)"]
 
 integrity:
   invalid_run: a record that fails runner/record_schema.json, or has transcript-audit findings, is excluded and rerun once; exclusions are reported
