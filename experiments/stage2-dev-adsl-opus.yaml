@@ -1,0 +1,13 @@
+# P4b U6: first stage-2 run on the dev variant (traps C15 ASK, C06, C16; stage-1 traps carried into ADSL).
+name: stage2-dev-adsl-opus
+stage: 2
+variant: dev
+arm: A
+datasets: [adsl]
+model: opus
+agent_prompt: agent/prompts/adam-deriver.v1.md
+lookup_prompt: agent/prompts/knowledge-lookup.v1.md
+max_rounds: 3
+budget_usd: 3.0
+task_template: agent/prompts/task-stage2.v1.md
+resume_session: true

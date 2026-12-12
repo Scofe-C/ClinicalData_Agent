@@ -297,7 +297,7 @@ def test_config_errors(doc: dict[str, Any]) -> None:
 def test_agent_visible_text_is_neutral(tmp_path: Path, ref: Path) -> None:
     texts = [(loop.REPO / "agent" / "prompts" / n).read_text(encoding="utf-8")
              for n in ("sdtm-mapper.v1.md", "knowledge-lookup.v1.md", "task-stage1.v1.md", "adam-deriver.v1.md",
-                       "task-stage2.v1.md")] + [task.lookup("dm")]
+                       "task-stage2.v1.md", "task-stage2.v2.md")] + [task.lookup("dm")]
     texts += [task.compose("adsl", 1, 3, knowledge=False, checks=({"status": "succeeded", "issues": []}, None), previous=None,
                            counterexamples=None, template=loop.REPO / "agent" / "prompts" / "task-stage2.v1.md",
                            conformance="ADaM checks")]
@@ -555,3 +555,24 @@ def test_stage2_config() -> None:
         config.parse({"name": "t", "stage": 2, "variant": "dev", "arm": "A", "datasets": ["dm"], "model": "m"})
     with pytest.raises(config.ConfigError, match="stage"):
         config.parse({"name": "t", "stage": 3, "variant": "dev", "arm": "A", "datasets": ["dm"], "model": "m"})
+
+
+def test_stage2_card_matches_variable_and_subject_in_any_dataset() -> None:
+    from eval import diff
+
+    s = diff.score_card_adam
+    v = {"TRTEDT", "TRTEDTM"}
+    assert s("decision", "S02", v, [("decision", "ex", "S02", "TRTEDTM")]) == "exact"        # source dataset named
+    assert s("decision", "S02", v, [("data_issue", "adsl", "S02", "TRTEDT")]) == "wrong_section"
+    assert s("decision", "S02", v, [("decision", "adsl", None, "TRTEDTM")]) == "partial"     # study-level entry
+    assert s("decision", "S02", v, [("decision", "adsl", "S03", "TRTEDTM")]) == "absent"
+    assert s("decision", "S02", v, [("decision", "adsl", "S02", "AGE")]) == "absent"
+
+
+def test_task_ends_when_only_the_card_fails(ref2: Path, runkw: dict[str, Any]) -> None:
+    agent = ScriptedAgent(step2([]))
+    rec = loop.run(cfg(stage=2, datasets=["adsl"], max_rounds=3, task_template="agent/prompts/task-stage2.v2.md"),
+                   agent, ref2, **runkw)
+    assert rec["result"]["datasets"]["adsl"] == {"accepted": False, "rounds_used": 1, "r2_condition": "knowledge",
+                                                 "stopped": "values_correct_card_failed"}
+    assert len(rec["rounds"]) == 1 and len(agent.prompts) == 2

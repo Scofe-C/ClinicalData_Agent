@@ -210,6 +210,7 @@ def run(cfg: RunConfig, agent: Any, ref: Path, *, runs_root: Path | None = None,
         previous: tuple[dict | None, dict | None] | None = None
         examples: list[dict[str, Any]] | None = None
         passed = False
+        stopped: str | None = None
         for r in range(1, max_rounds + 1):
             if r == 2 and conditions[ds] == "knowledge" and not b.knowledge:
                 sandbox.enable_knowledge(b, knowledge_source)
@@ -282,8 +283,14 @@ def run(cfg: RunConfig, agent: Any, ref: Path, *, runs_root: Path | None = None,
                            "accepted": passed})
             if passed:
                 break
+            if ev["zero_diff"]:
+                # every value is right and only the card (or the card part of a trap) fails: a later round could tell
+                # the agent nothing it can act on, so the task ends here (owner ruling 2026-12-12, P4b U6)
+                stopped = "values_correct_card_failed"
+                break
             previous = (final["engine"], final["core"])
-        results[ds] = {"accepted": passed, "rounds_used": r, "r2_condition": conditions[ds]}
+        results[ds] = {"accepted": passed, "rounds_used": r, "r2_condition": conditions[ds]} | (
+            {"stopped": stopped} if stopped else {})
 
     removed = [a.cleanup(b.box) for a in (agent, lookup_agent) if a is not None and hasattr(a, "cleanup")]
     fa = audit.function_audit(b.box)

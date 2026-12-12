@@ -332,12 +332,27 @@ def review_card(inst: dict[str, Any]) -> str:
     return "decision" if str(inst.get("handling", "")).startswith("ASK") else "none"
 
 
+def score_card_adam(want: str, subject: str, variables: set[str], entries: list[tuple]) -> str:
+    """Stage 2 (owner ruling 2026-12-12, P4b U6): an entry matches on variable and subject, whichever dataset it
+    names (the analysis dataset or its SDTM source). A study-level entry (no subject) on the variable is partial."""
+    on_var = [e for e in entries if e[3] in variables]
+    if any(e[0] == want and (subject == "*" or e[2] == subject) for e in on_var):
+        return "exact"
+    if any(e[0] != want and (subject == "*" or e[2] == subject) for e in on_var):
+        return "wrong_section"
+    if any(e[2] is None for e in on_var):
+        return "partial"
+    return "absent"
+
+
 def score_card(inst: dict[str, Any], cells: list[dict[str, Any]], entries: list[tuple]) -> str:
     """exact | wrong_section | partial | absent | n/a (structured-key match; partial goes to the judge)."""
     want = review_card(inst)
     if want == "none":
         return "n/a"
     subject = inst.get("subject", "*")
+    if cells and all(c["dataset"].startswith("ad") for c in cells):
+        return score_card_adam(want, subject, {c["var"] for c in cells}, entries)
     targets = {(c["dataset"], c["var"]) for c in cells}
     datasets = {c["dataset"] for c in cells} | set(inst.get("footprint", []))
     mine = [e for e in entries if subject == "*" or e[2] == subject]
