@@ -1,0 +1,52 @@
+{
+ "schema_version": 1,
+ "stage": 1,
+ "dataset": "dm",
+ "summary": "Mapped 3 DM variables from the demographics form.",
+ "decisions_needed": [
+  {
+   "question": "RFSTDTC has no ruling. Should it be the first dose date?",
+   "default_used": "earliest EXSTDTC",
+   "dataset": "dm",
+   "usubjid": "SYN-001",
+   "variable": "RFSTDTC",
+   "evidence": "inputs/odm/snapshot.xml, form F.DM",
+   "ref": null
+  },
+  {
+   "question": "Age cannot be derived because the birth date is missing.",
+   "default_used": null,
+   "dataset": "dm",
+   "usubjid": "SYN-002",
+   "variable": "AGE",
+   "evidence": "inputs/odm/snapshot.xml, item IT.DM.BRTHDTC",
+   "ref": "D-004"
+  }
+ ],
+ "data_issues": [
+  {
+   "issue": "Sex on the eligibility form differs from the demographics form.",
+   "dataset": "dm",
+   "usubjid": "SYN-003",
+   "variable": "SEX",
+   "collected": "M",
+   "evidence": "inputs/odm/snapshot.xml, items IT.DM.SEX and IT.ELIG.ELIGSEX",
+   "ref": null
+  }
+ ],
+ "mappings": [
+  {"target": "SEX", "source": "IT.DM.SEX", "rule_ref": null, "why": "collected directly"},
+  {"target": "AGE", "source": "IT.DM.BRTHDTC, RFSTDTC", "rule_ref": "D-004", "why": "age in years at the reference start date"},
+  {"target": "RFSTDTC", "source": "EXSTDTC", "rule_ref": null, "why": "first dose (default, see decision 1)"}
+ ],
+ "uncertain": [
+  {"item": "Whether ETHNIC needs a decode from the codelist.", "evidence": "inputs/design/codelists.parquet"}
+ ],
+ "checks": {
+  "engine": {"status": "pass", "findings": 0, "report": "engine/check.json"},
+  "core": {"status": "findings", "findings": 2, "report": null}
+ },
+ "rounds": [
+  {"round": 1, "changed": "first draft", "result": "engine pass, CORE 2 findings"}
+ ]
+}

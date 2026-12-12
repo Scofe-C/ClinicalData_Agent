@@ -19,6 +19,8 @@ dependencies = [
     # Direct use: yamaa Table.to_arrow() in tools/parity.py (was only transitive via CORE)
     "pyarrow>=26",
     "pyyaml>=6.0",
+    # Review card schema validation (tools/card.py); already locked via CORE, now declared for direct use
+    "jsonschema>=4.26",
     # Standards excerpt tooling (local-only excerpts; PDFs are AES-encrypted -> cryptography)
     "pypdf>=5.0",
     "cryptography>=42",

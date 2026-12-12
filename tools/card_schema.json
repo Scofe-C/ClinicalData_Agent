@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "clinical-agent/review-card/v1",
+  "title": "Review card (step.json)",
+  "description": "One card per stage and dataset. step.md is rendered from this file by `python -m tools.card render`; never write step.md by hand. Dataset names are lower case (dm, suppdm); variable names are upper case (AGE). usubjid is null only when an entry concerns no single subject.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "stage", "dataset", "summary", "decisions_needed", "data_issues", "mappings", "uncertain", "checks", "rounds"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "stage": {"enum": [1, 2]},
+    "dataset": {"$ref": "#/$defs/dataset"},
+    "summary": {"type": "string", "minLength": 1, "description": "What was done, in one or two plain sentences. The renderer appends how many items need the human."},
+    "decisions_needed": {
+      "type": "array",
+      "description": "ASK items: an ambiguity the rules do not settle. Apply the default and continue; with no default, leave the value null (default_used: null).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["question", "default_used", "dataset", "usubjid", "variable", "evidence", "ref"],
+        "properties": {
+          "question": {"$ref": "#/$defs/text"},
+          "default_used": {"type": ["string", "null"], "description": "The value or rule applied; null when no default exists and the value was left null."},
+          "dataset": {"$ref": "#/$defs/dataset"},
+          "usubjid": {"$ref": "#/$defs/usubjid"},
+          "variable": {"$ref": "#/$defs/variable"},
+          "evidence": {"$ref": "#/$defs/evidence"},
+          "ref": {"$ref": "#/$defs/ref"}
+        }
+      }
+    },
+    "data_issues": {
+      "type": "array",
+      "description": "FLAG items: values that look like entry errors. They are kept as collected and only flagged.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["issue", "dataset", "usubjid", "variable", "collected", "evidence", "ref"],
+        "properties": {
+          "issue": {"$ref": "#/$defs/text"},
+          "dataset": {"$ref": "#/$defs/dataset"},
+          "usubjid": {"$ref": "#/$defs/usubjid"},
+          "variable": {"$ref": "#/$defs/variable"},
+          "collected": {"type": ["string", "null"], "description": "The collected value, kept as is (null if it was missing)."},
+          "evidence": {"$ref": "#/$defs/evidence"},
+          "ref": {"$ref": "#/$defs/ref"}
+        }
+      }
+    },
+    "mappings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["target", "source", "rule_ref", "why"],
+        "properties": {
+          "target": {"type": "string", "pattern": "^[A-Z][A-Z0-9]{0,7}$", "description": "Target variable of this card's dataset."},
+          "source": {"$ref": "#/$defs/text"},
+          "rule_ref": {"$ref": "#/$defs/ref"},
+          "why": {"$ref": "#/$defs/text"}
+        }
+      }
+    },
+    "uncertain": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["item", "evidence"],
+        "properties": {
+          "item": {"$ref": "#/$defs/text"},
+          "evidence": {"$ref": "#/$defs/evidence"}
+        }
+      }
+    },
+    "checks": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["engine", "core"],
+      "properties": {
+        "engine": {"$ref": "#/$defs/check"},
+        "core": {"$ref": "#/$defs/check"}
+      }
+    },
+    "rounds": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["round", "changed", "result"],
+        "properties": {
+          "round": {"enum": [1, 2, 3]},
+          "changed": {"$ref": "#/$defs/text"},
+          "result": {"$ref": "#/$defs/text"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "text": {"type": "string", "minLength": 1},
+    "dataset": {"type": "string", "pattern": "^[a-z][a-z0-9]{1,7}$"},
+    "variable": {"type": ["string", "null"], "pattern": "^[A-Z][A-Z0-9]{0,7}$", "description": "null only for a record-level entry."},
+    "usubjid": {"type": ["string", "null"], "minLength": 1},
+    "evidence": {"type": "string", "minLength": 1, "description": "Where to look: file, subject id, rule or decision id."},
+    "ref": {"type": ["string", "null"], "minLength": 1, "description": "Rule, decision (D-nnn) or standard section the entry relies on; null if none."},
+    "check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "findings"],
+      "properties": {
+        "status": {"enum": ["pass", "findings", "failed", "not_run"]},
+        "findings": {"type": "integer", "minimum": 0},
+        "report": {"type": ["string", "null"], "description": "Relative path of the full report."}
+      }
+    }
+  }
+}
