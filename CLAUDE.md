@@ -126,6 +126,13 @@ uv run --env-file .env python -m datagen.inject_traps --variant dev|test        
 uv run --env-file .env python -m datagen.inject_traps --check                    # test ledger still matches its lock (match/mismatch only)
 uv run --env-file .env python -m eval.diff <out> <expected> [--ledger L] [--cards DIR] [--out DIR]   # judge: cells + ledger + cards; test refused
 uv run --env-file .env python -m eval.diff --selfcheck dev                # expected/ledger consistency, counts only
+uv run --env-file .env python -m datagen.fetch_study_docs                # pilot CSR/SAP, ADaM define, ADRG -> $REFERENCE_DIR/study-docs (commit-pinned)
+uv run --env-file .env python -m datagen.reference_derive_adam --pool pool80|test80   # judge-side ADSL/ADAE/ADVS; must be 0-diff in scope
+uv run --env-file .env python -m datagen.stage2_ledger --variant dev|test  # stage-2 expected ADaM + ledger
+uv run --env-file .env python -m datagen.stage2_ledger --check             # stage-2 test lock (match/mismatch only)
+uv run --env-file .env python -m datagen.build_stage2_inputs [--variant clean|dev|test]   # stage-2 agent bundles
+uv run --env-file .env python -m eval.diff --selfcheck dev --stage 2       # stage-2 ledger resolves + every change attributed
+uv run python -m tools.adam_checks validate <adam_dir> --sdtm <sdtm_dir> --out <report>   # ADaM conformance subset (stage 2)
 uv run --env-file .env python -m runner --config experiments/<cfg>.yaml   # repair loop R1-R3 + run record (test refused)
 uv run python -m eval.metrics experiments/*/record.json [--out rows.parquet]   # pre-registered metrics (agent/metrics/v1.yaml)
 uv run python -m tools.parity collect|compare ...                          # Windows/Linux parity (ADR 0002)
@@ -145,4 +152,5 @@ uv run pytest
 - Stage-1 inputs (ODM, CRF/aCRF, design tables) and what agents may see: `docs/experiment/odm-design.md`, ADR 0006.
 - Trap instances, variants (`inputs/{clean,dev,test}/`), ledger and the sealed test pre-registration: `docs/experiment/trap-instance-plan.md`, `docs/experiment/test-ledger.lock`, ADR 0007.
 - Evaluation framework (sandbox isolation, repair loop rules, eval scope, run record, harness v2) and the pre-registered metrics: ADR 0008, `agent/metrics/v1.yaml` (frozen in `test-ledger.lock`).
+- Stage 2 (ADaM): SAP extract `pipeline/sap/extract.md` (owner-approved), rulings D-014..D-022, coverage `datagen/variable_coverage_adam.yaml`, sealed stage-2 ledger and metrics `docs/experiment/test-ledger-stage2.lock`, `agent/metrics/stage2-v1.yaml`, SAP check `docs/experiment/sap-check.md`. ADAE/ADVS tasks get the expected ADSL as an input (withheld from ADSL tasks).
 - Target standards: SDTMIG v3.4, ADaMIG v1.3. Reference source (pharmaverse, CDISC pilot) declares SDTMIG 3.1.2 / ADaM 2.1; gaps and owner-approved adaptations: `docs/experiment/reference-gap-report.md`, ADR 0005.
