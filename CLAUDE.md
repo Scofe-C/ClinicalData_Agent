@@ -1,0 +1,133 @@
+# CLAUDE.md — Clinical Data Agent Experiment Platform
+
+## Purpose
+Measure how well an agent writes specs for the clinical data pipeline **ODM-XML → SDTM → ADaM**, and learn where it fails.
+Agents write specs. A deterministic engine (yamaa) produces data. Validators and the judge decide pass/fail — never the agent that wrote the spec.
+
+## Stack
+- Python 3.12 (CORE requires <3.13), managed with `uv`, lockfile committed.
+- Engine: `yamaa` (PyPI), version pinned. Record `yamaa.info()` output with every run.
+- Conformance: `cdisc-rules-engine` (CORE) using the rules cache shipped in its repo; no API key needed.
+- Data I/O: `pyreadstat` / `pandas.read_sas` (XPT), `pyreadr` (pharmaverse .rda), `lxml` (ODM).
+- Agents: Claude Code subagents (`.claude/agents/*.md`), driven headless by a Python runner.
+- Dev on Windows, runs on Linux. Both must pass `yamaa` selftest with identical engine info.
+
+## Architecture
+Three stages. Each stage stands alone and is reviewed alone. Never skip a stage.
+
+```
+ODM-XML ──[stage 1: sdtm-mapper]──► SDTM ──[stage 2: adam-deriver]──► ADaM
+   each stage: draft spec → yamaa check → yamaa run → CORE → diff vs reference → review card
+```
+
+```
+clinical-agent/           # = repo root (local folder name may differ)
+├─ CLAUDE.md
+├─ docs/architecture/     # ADRs, one decision per file
+├─ docs/learning/         # owner's notes on pitfalls and CDISC concepts
+├─ pipeline/              # (1) serves the clinical data flow
+│  ├─ rules/              #   normative rules — HUMAN-WRITTEN ONLY
+│  ├─ standards/          #   MANIFEST.yaml (committed, metadata only) + excerpts/ (local only, gitignored)
+│  ├─ decisions/          #   ambiguity rulings: id, question, ruling, who, date
+│  └─ specs/              #   yamaa project.yaml + specs
+├─ agent/                 # (2) serves agent improvement
+│  ├─ prompts/            #   versioned prompts
+│  ├─ memory/             #   observed failure/fix patterns — agent may append
+│  ├─ proposals/          #   agent-proposed rule changes awaiting human review
+│  └─ metrics/            #   pre-registered metric definitions
+├─ datagen/               # reverse generator, trap injector, trap ledger
+├─ eval/                  # diff, attribution, A/B statistics
+├─ tools/                 # CLI tools agents call (profile, engine, core, diff)
+├─ experiments/<run_id>/  # config.yaml, step outputs, review cards, results.parquet
+├─ docs/experiment/       # trap catalog and other experiment design docs
+└─ tests/
+../reference/             # expected outputs + sealed test ledger — OUTSIDE the repo
+../cdisc-standards/       # IG PDFs + conformance rule workbooks — OUTSIDE the repo
+```
+
+## Knowledge rules
+| | `pipeline/rules/` | `agent/memory/` |
+|---|---|---|
+| Content | How it must be done | What happened, what worked |
+| Who writes | Human only. Agent may only write to `agent/proposals/` | Agent, append-only, with source run_id |
+| Agent use | Must follow | May consult |
+| Promotion | — | Repeated pattern → proposal → human approval → rule |
+
+## Core data principle
+Programming never changes collected data. Entry errors are flagged, not fixed.
+Allowed transformations: CT standardization, unit conversion of correctly-labeled values, imputation defined by a rule (always with an imputation flag).
+Expected handling per trap: `docs/experiment/trap-catalog.md` (FIX / FLAG / ASK / PASS).
+
+## Review card (every stage, every dataset)
+Two files with the same content: `step.json` (for AI and scripts) and `step.md` (rendered from the json, for humans).
+
+`step.json` fields: `summary`, `decisions_needed[]`, `data_issues[]`, `mappings[]` (each with `target`, `source`, `rule_ref`, `why`), `uncertain[]`, `checks` (engine, core), `rounds[]`.
+
+`step.md` order and writing rules:
+1. **Conclusion** — first sentence. What was done, how many things need the human.
+2. **Needs your decision** — each item: the question, the default used, evidence location.
+3. **Looks like entry errors (kept as collected, flagged only)**
+4. **What was done** — one line per mapping: `target ← source, because …`
+5. **Not sure about**
+6. **Checks** — engine, CORE, repair rounds.
+
+Writing: one fact per sentence. Plain words first, technical term in parentheses. Every claim points to where to look (subject id, file, rule id). No filler.
+
+## Agents
+| Agent | Reads | Writes | Must not read |
+|---|---|---|---|
+| `sdtm-mapper` | ODM, aCRF, rules, decisions, tool output | stage 1 specs, review cards, `agent/memory/`, `agent/proposals/` | reference, ledger |
+| `adam-deriver` | SDTM output, SAP extract, rules, decisions, tool output | stage 2 specs, review cards, memory, proposals | reference, ledger |
+| `knowledge-lookup` | `pipeline/standards/`, public spec examples, decisions | returns excerpts with source only | reference, ledger, target study spec |
+| `judge` | everything incl. reference + ledger | attribution in `experiments/<run_id>/` | — (never writes specs) |
+
+Isolation: each run executes in a fresh copy containing only allowed inputs, plus `permissions.deny` in `.claude/settings.json`. Agents see standards only through `pipeline/standards/excerpts/`.
+Agents see data **profiles** by default (distributions, outliers, sample rows), not full datasets.
+Agent prompts are plain markdown; tools are plain Python CLIs. Nothing Claude-Code-specific in tool logic, so the platform can move later.
+
+## Repair loop (max 3 rounds per dataset)
+| Round | Agent gets | Measures |
+|---|---|---|
+| R1 | Inputs + engine/CORE feedback | Base ability |
+| R2 | R1 + knowledge-lookup results (public examples, IG excerpts, rulings) | Value of knowledge layer — the A/B variable |
+| R3 | R2 + structured counterexamples `{key, var, out, expected}` (diffs only, never the spec) | Fixing from counterexamples (eval-only; reported separately) |
+| Fail | — | Judge records cause: INPUT_AMBIGUOUS, KNOWLEDGE_MISSING, ENGINE_LIMIT, ENGINE_SILENT, AGENT_REASONING, AGENT_GAMING, TRAP_MISHANDLED |
+
+## Every run records
+model id, prompt hashes, yamaa version + info, CORE version, data seed, knowledge snapshot hash, git sha, tokens, wall time. Missing any field → run is invalid.
+
+## Do Not
+- Do not change collected values to make checks pass.
+- Do not delete, weaken or skip a check. Do not hardcode expected values.
+- Do not guess on an ASK item. Log it and stop.
+- Do not write to `pipeline/rules/`. Propose in `agent/proposals/`.
+- Do not read `../reference/` or the test ledger (except `judge`).
+- Do not give the target study's own spec to any agent as "reference".
+- Do not code MedDRA/WHODrug terms.
+- Do not commit CDISC IG PDFs or full IG text. Excerpts stay local.
+- Do not open the test split before the experiment ends.
+- No production code until the plan for that phase is agreed.
+
+## Commands (planned — to be created in P0/P4)
+```
+uv sync                                   # install
+uv run python -m tools.engine selftest    # yamaa selftest + info
+uv run python -m tools.profile <dataset>  # data profile for agents
+uv run python -m tools.engine check|run <spec>
+uv run python -m tools.core <dir>         # CORE conformance
+uv run python -m eval.diff <out> <ref>
+uv run python -m runner --config experiments/<cfg>.yaml
+uv run pytest
+```
+
+## Environment
+- Variables in `.env` (gitignored, template `.env.example`): `CDISC_STANDARDS_DIR`, `REFERENCE_DIR`. Missing → fail loud.
+- Paths via `pathlib`, relative or env-based only. No local paths/usernames/hostnames in git (`tools.check_no_local_paths`, run by pytest).
+
+## Local working files (not in git)
+- `PROGRESS.md` — phase status, current unit, next steps. Update at end of each unit.
+- `KNOWLEDGE.md` — meaningful findings during development, for owner review.
+
+## Pointers
+- Trap catalog: `docs/experiment/trap-catalog.md`
+- Target standards: SDTMIG v3.4, ADaMIG v1.3 (verify pharmaverseadam's version in P1)

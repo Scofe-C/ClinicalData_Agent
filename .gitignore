@@ -1,0 +1,42 @@
+# --- Owner's local working files (progress tracking, knowledge review) ---
+/PROGRESS.md
+/KNOWLEDGE.md
+
+# --- Secrets / local config ---
+.env
+*.key
+.claude/settings.local.json
+
+# --- CDISC copyrighted material: never committed (see CLAUDE.md "Do Not") ---
+*.pdf
+*.xlsx
+pipeline/standards/excerpts/
+# Guard in case the standards folder is ever copied back into the repo
+cdisc-standard-reference/
+cdisc-standards/
+
+# --- Reference outputs / sealed ledger live outside the repo; guard anyway ---
+reference/
+
+# --- Python / tooling ---
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+.ruff_cache/
+.mypy_cache/
+
+# --- Build and run outputs ---
+build/
+experiments/*/
+!experiments/.gitkeep
+*.xpt
+*.parquet
+
+# --- IDE / OS ---
+.idea/
+.vscode/
+Thumbs.db
+.DS_Store

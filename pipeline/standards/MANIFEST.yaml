@@ -1,0 +1,156 @@
+# CDISC standards manifest — metadata only. No standard text is stored in git.
+# Source files live under $CDISC_STANDARDS_DIR (outside the repo, see .env.example).
+# Excerpts live under pipeline/standards/excerpts/ (local only, gitignored).
+manifest_version: 1
+created: 2026-12-11
+knowledge_snapshot_sha256: 9b473c2e8712487612cf21c8fff1c6b657b39b4d48ed026eb318a719977bf686  # sha256 over sorted 'file:sha256' lines of sources
+sources:
+  - file: "ADaM Conformance Rules v5.0.xlsx"
+    standard: ADaM Conformance Rules
+    version: "5.0"
+    sha256: 80ea5a772cf0ab26cb9b1a3e6d2e7e9c074cd12d5aa72c4801862c4e5f2c71b3
+    bytes: 325721
+  - file: "ADaMIG_v1.3.pdf"
+    standard: ADaMIG
+    version: "1.3"
+    sha256: 9b4e433592933ffb5310243cd7b38066eec02d5890507acc92e97b54e50a9b18
+    bytes: 1772359
+    pages: 88
+  - file: "Important Considerations When Using ADaM v2.1.pdf"
+    standard: ADaM v2.1 considerations
+    version: "2.1"
+    sha256: 62eef6898d5fffbc66a08c1043822147e63c8ee437d46c601bce18c71fa315a4
+    bytes: 377740
+    pages: 1
+  - file: "SDTMIG v3.4-FINAL_2022-07-21.pdf"
+    standard: SDTMIG
+    version: "3.4"
+    sha256: ea4ddbba4a3e10a55bb2f36d5e28d9cfc191090717c2426475279750a7f57021
+    bytes: 7214120
+    pages: 461
+  - file: "SDTM_and_SDTMIG_Conformance_Rules_v2.0.xlsx"
+    standard: SDTM/SDTMIG Conformance Rules
+    version: "2.0"
+    sha256: 32c1d8b24f1da06a328e05a0bc7aa5cc514ff316c94886f9108996a3623dd603
+    bytes: 251787
+  - file: "SDTM_v2.0.pdf"
+    standard: SDTM
+    version: "2.0"
+    sha256: 11b6538be0b01812384131d2f42a2d1869ed66052793b98c485d39104801735e
+    bytes: 1804535
+    pages: 74
+  - file: "analysis_data_model_v2.1.pdf"
+    standard: ADaM
+    version: "2.1"
+    sha256: 6edd1f0b5af67fd7806d646247e446c63c8e8112f6d3d70aff4270bd8969527a
+    bytes: 813818
+    pages: 41
+excerpts:
+  - path: excerpts/sdtmig/4.2.3-4.2.5_usubjid_textcase_missing.md
+    source: "SDTMIG v3.4-FINAL_2022-07-21.pdf"
+    section: "4.2.3-4.2.5"
+    pages: [29, 29]
+    used_by: "C07, probe01, probe06"
+    sha256: e8f9643cb5937ce37630a1c57596fe4d4b5bce6b4a6cc3609ac0a169814d5803
+  - path: excerpts/sdtmig/4.2.8_multiple_values.md
+    source: "SDTMIG v3.4-FINAL_2022-07-21.pdf"
+    section: "4.2.8"
+    pages: [34, 36]
+    used_by: "C04"
+    sha256: 388a9323e5ed227817e252549c79808f659c3a6cb339b69a93e3f3599c5b3bd7
+  - path: excerpts/sdtmig/4.3_controlled_terminology.md
+    source: "SDTMIG v3.4-FINAL_2022-07-21.pdf"
+    section: "4.3.1-4.3.7"
+    pages: [36, 38]
+    used_by: "H09, S05, probe06"
+    sha256: 2ea38c8431ba4d57ce095cdf675fb456250231f8aef695705da247e1bb8b684a
+  - path: excerpts/sdtmig/4.4.1-4.4.2_datetime_precision.md
+    source: "SDTMIG v3.4-FINAL_2022-07-21.pdf"
+    section: "4.4.1-4.4.2"
+    pages: [38, 40]
+    used_by: "S07, probe02"
+    sha256: 28c42548b82f3f9a80876f9a96f339d0e03aeab696a157786770b38a07b5dc21
+  - path: excerpts/sdtmig/4.4.4-4.4.5_study_day_visits.md
+    source: "SDTMIG v3.4-FINAL_2022-07-21.pdf"
+    section: "4.4.4-4.4.5"
+    pages: [41, 43]
+    used_by: "C01, S04"
+    sha256: 0aa68a5c8025f8ecb7e46e04210d3d05339e415fe36bc109cab0cc3980526e56
+  - path: excerpts/sdtmig/4.5.9_baseline.md
+    source: "SDTMIG v3.4-FINAL_2022-07-21.pdf"
+    section: "4.5.9"
+    pages: [59, 59]
+    used_by: "C10"
+    sha256: 44e6dd61e69726044eea5a070f6d2cd1649cb5da39776df5c55545c4153c25cc
+  - path: excerpts/sdtmig/5.2_dm.md
+    source: "SDTMIG v3.4-FINAL_2022-07-21.pdf"
+    section: "5.2"
+    pages: [62, 78]
+    used_by: "C02, C03, C04, C05, C06, C08, H10"
+    sha256: 9c16816170546ebbf51b71dbc3004896d955fa2e67a8e704b2c5dff2ba6e32dd
+  - path: excerpts/sdtmig/8.4_supplemental_qualifiers.md
+    source: "SDTMIG v3.4-FINAL_2022-07-21.pdf"
+    section: "8.4"
+    pages: [431, 434]
+    used_by: "C04"
+    sha256: 837579737af78ccaa63ce631a4248562b9c8a2563f85abd18379677912e42bac
+  - path: excerpts/sdtm/3.1.4_identifiers.md
+    source: "SDTM_v2.0.pdf"
+    section: "3.1.4"
+    pages: [32, 34]
+    used_by: "probe03 (--SEQ), C07"
+    sha256: ca4541e033ad5d318de724b345f93c53a5762e953b4bfc657786c0d4f7cb4485
+  - path: excerpts/sdtm/3.1.5_timing.md
+    source: "SDTM_v2.0.pdf"
+    section: "3.1.5"
+    pages: [34, 39]
+    used_by: "C01, probe02"
+    sha256: 9952214ba9a14faf26b0f6233be7841150533263cdaed9579e1efa30d8199469
+  - path: excerpts/sdtm/3.2.1_dm.md
+    source: "SDTM_v2.0.pdf"
+    section: "3.2.1"
+    pages: [40, 44]
+    used_by: "C05"
+    sha256: d0dc1580892d89751f3301ca1f9fb4eb90086cd70511056cb067782906b9af26
+  - path: excerpts/adamig/3.1.2-3.1.4_timing_imputation_flags.md
+    source: "ADaMIG_v1.3.pdf"
+    section: "3.1.2-3.1.4"
+    pages: [16, 19]
+    used_by: "C11"
+    sha256: 8d9da32465380f365c36585f95632228915f29a269b6693f98b0c3f0b8c4799c
+  - path: excerpts/adamig/3.2_adsl.md
+    source: "ADaMIG_v1.3.pdf"
+    section: "3.2"
+    pages: [21, 31]
+    used_by: "C06, C15, C16"
+    sha256: 5e304bfd317e306f1dfb99e85d1f4b63617b437fd0b8d01aec161834dc22193b
+  - path: excerpts/adamig/3.3.4_analysis_parameter_base_chg.md
+    source: "ADaMIG_v1.3.pdf"
+    section: "3.3.4"
+    pages: [38, 42]
+    used_by: "C14"
+    sha256: c1da9f4fd27ffaa8a6feef267c09713f877f5e47f731c97c094111687c2ad146
+  - path: excerpts/adamig/3.5_population_baseline_flags.md
+    source: "ADaMIG_v1.3.pdf"
+    section: "3.5"
+    pages: [50, 50]
+    used_by: "C10"
+    sha256: d5b8684a8bbd729ef54cbf43e102bb7767965d450307a1b2017b23067c962e7a
+  - path: excerpts/adamig/4.5.2_baseline_records.md
+    source: "ADaMIG_v1.3.pdf"
+    section: "4.5.2"
+    pages: [72, 73]
+    used_by: "C10"
+    sha256: 73310c293f10b5109794251371f888b23b782c60b64e9fd63c695854fd7600a4
+  - path: excerpts/conformance/sdtmig_rules_filtered.md
+    source: "SDTM_and_SDTMIG_Conformance_Rules_v2.0.xlsx"
+    section: "SDTMIG Conformance Rules v2.0"
+    rows: 236
+    used_by: "probes 01-06, P1 DM/AE/VS"
+    sha256: 00d60a7c1e617960153865c188fbd51336a586db2c10b4e18e127ed6fca4eeee
+  - path: excerpts/conformance/adam_rules_filtered.md
+    source: "ADaM Conformance Rules v5.0.xlsx"
+    section: "Rules Catalogue"
+    rows: 171
+    used_by: "C06, C10, C11, C14, C15, C16"
+    sha256: 5307909b1d434a87be561246946659ff0f9c4b465cc8b5305c574116ad9dc249

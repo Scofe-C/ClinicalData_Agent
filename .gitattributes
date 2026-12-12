@@ -1,0 +1,9 @@
+* text=auto eol=lf
+
+# Binary data formats
+*.xpt binary
+*.parquet binary
+*.rda binary
+*.sas7bdat binary
+*.pdf binary
+*.xlsx binary

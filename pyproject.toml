@@ -1,0 +1,41 @@
+[project]
+name = "clinical-agent"
+version = "0.0.0"
+description = "Agent experiment platform for ODM-XML -> SDTM -> ADaM spec writing"
+readme = "CLAUDE.md"
+# cdisc-rules-engine 1.0.0 requires >=3.12,<3.13; yamaa 0.9.0 requires >=3.12.
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    # Engine: pre-1.0, pinned exactly. Bump only via an ADR + re-run of tests/engine_probes.
+    "yamaa==0.9.0",
+    # Conformance (CORE). Pinned exactly; resolved in P0 so dependency conflicts surface early.
+    "cdisc-rules-engine==1.0.0",
+    # Data I/O
+    "pyreadstat>=1.2.9",
+    "pyreadr>=0.5",
+    "lxml>=5.2",
+    "polars>=1.0",
+    "pyyaml>=6.0",
+    # Standards excerpt tooling (local-only excerpts; PDFs are AES-encrypted -> cryptography)
+    "pypdf>=5.0",
+    "cryptography>=42",
+    "openpyxl>=3.1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-cov>=5",
+]
+
+[tool.uv]
+# Not an installable package: modules run as `python -m tools.<x>` from the repo root.
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = [
+    "slow: long-running tests",
+]
+addopts = "-ra"

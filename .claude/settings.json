@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(../reference/**)",
+      "Read(../cdisc-standards/**)",
+      "Edit(../reference/**)",
+      "Edit(../cdisc-standards/**)",
+      "Edit(./pipeline/rules/**)",
+      "Read(./.env)"
+    ]
+  }
+}
