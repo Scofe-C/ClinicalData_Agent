@@ -34,6 +34,7 @@ DEFAULT_ROOTS = (Path("tests/engine_probes"), Path("tests/fixtures/engine_tool")
 # Issue fields that describe *what* went wrong. Messages/paths/spans are excluded:
 # they are presentation and may legitimately embed platform path separators.
 ISSUE_SIGNATURE_FIELDS = ("severity", "phase", "condition", "rule", "spec_paths")
+PARITY_SKIP = "# parity: skip"
 
 
 # --------------------------------------------------------------------------- canonical form
@@ -81,6 +82,18 @@ def yamaa_type(path: Path) -> str | None:
     return None
 
 
+def skip_reason(path: Path) -> str | None:
+    """A file opts out of parity with a '# parity: skip <reason>' line in its header.
+
+    Use only for files that cannot run standalone (e.g. need their project or a
+    test-controlled environment); the reason is logged and must say where it is covered.
+    """
+    for line in path.read_text(encoding="utf-8").splitlines()[:5]:
+        if line.startswith(PARITY_SKIP):
+            return line[len(PARITY_SKIP):].strip() or "no reason given"
+    return None
+
+
 def discover(roots: list[Path]) -> list[tuple[Path, str]]:
     found: list[tuple[Path, str]] = []
     for root in roots:
@@ -89,8 +102,13 @@ def discover(roots: list[Path]) -> list[tuple[Path, str]]:
             continue
         for p in sorted(root.rglob("*.yaml")):
             kind = yamaa_type(p)
-            if kind in ("spec", "project"):
-                found.append((p, kind))
+            if kind not in ("spec", "project"):
+                continue
+            reason = skip_reason(p)
+            if reason:
+                log.info("parity skip %s: %s", p.as_posix(), reason)
+                continue
+            found.append((p, kind))
     return found
 
 

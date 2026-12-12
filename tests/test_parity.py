@@ -65,6 +65,12 @@ def test_digest_changes_with_data(probe_root: Path, collected: dict) -> None:
     assert again["results"][key]["output"]["sha256"] != collected["results"][key]["output"]["sha256"]
 
 
+def test_parity_skip_marker(probe_root: Path) -> None:
+    bad = probe_root / "bad.yaml"
+    bad.write_text("# parity: skip needs its project\n" + bad.read_text(encoding="utf-8"), encoding="utf-8")
+    assert set(parity.collect("t", [probe_root])["results"]) == {"probes/good.yaml"}
+
+
 def test_non_yamaa_yaml_is_ignored(probe_root: Path) -> None:
     (probe_root / "notes.yaml").write_text("just: data\n", encoding="utf-8")
     assert all(not k.endswith("notes.yaml") for k in parity.collect("t", [probe_root])["results"])
