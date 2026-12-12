@@ -38,17 +38,19 @@ class RunConfig:
     agent: str = "claude"                    # claude | scripted (tests)
     define: bool = False                     # stage 2: the agent composes define.xml; define-vs-data check in round
     r2_condition: str | None = None          # fixed R2 condition (knowledge | retry), for one-dataset runs that split a set
+    precheck: bool = False                   # stage 1: the pre-check listing (tools.precheck, no AI) is an input
     extra: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         return {k: getattr(self, k) for k in ("name", "stage", "variant", "arm", "datasets", "model", "agent_prompt",
                                                "lookup_prompt", "task_template", "max_rounds", "budget_usd", "resume_session", "knowledge_control",
-                                               "seed", "agent", "define", "r2_condition")}
+                                               "seed", "agent", "define", "r2_condition", "precheck")}
 
 
 def parse(doc: dict[str, Any]) -> RunConfig:
     known = {"name", "stage", "variant", "arm", "datasets", "model", "agent_prompt", "lookup_prompt", "task_template",
-             "max_rounds", "budget_usd", "resume_session", "knowledge_control", "seed", "agent", "define", "r2_condition"}
+             "max_rounds", "budget_usd", "resume_session", "knowledge_control", "seed", "agent", "define", "r2_condition",
+             "precheck"}
     unknown = sorted(set(doc) - known)
     if unknown:
         raise ConfigError(f"unknown config keys: {unknown}")
@@ -75,6 +77,8 @@ def parse(doc: dict[str, Any]) -> RunConfig:
         raise ConfigError("agent: claude or scripted")
     if doc.get("define") and stage != 2:
         raise ConfigError("define: stage 2 only")
+    if doc.get("precheck") and stage != 1:
+        raise ConfigError("precheck: stage 1 only")
     if doc.get("r2_condition") not in (None, "knowledge", "retry"):
         raise ConfigError("r2_condition: knowledge or retry")
     if doc.get("r2_condition") and doc.get("knowledge_control"):
@@ -84,7 +88,8 @@ def parse(doc: dict[str, Any]) -> RunConfig:
                      max_rounds=rounds, budget_usd=float(doc.get("budget_usd", 2.0)), agent=doc.get("agent", "claude"),
                      resume_session=bool(doc.get("resume_session", False)),
                      knowledge_control=bool(doc.get("knowledge_control", False)), seed=int(doc.get("seed", 0)),
-                     define=bool(doc.get("define", False)), r2_condition=doc.get("r2_condition"))
+                     define=bool(doc.get("define", False)), r2_condition=doc.get("r2_condition"),
+                     precheck=bool(doc.get("precheck", False)))
 
 
 def load(path: Path) -> RunConfig:

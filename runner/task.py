@@ -21,6 +21,11 @@ KNOWLEDGE = """- `knowledge/excerpts/`: excerpts of the standards (SDTMIG, ADaMI
 - `knowledge/notes/{dataset}.md` (if present): excerpts a colleague collected for {DATASET}, with sources.
 - `ctool profile <file> --ties`: also lists records of one group that share a date value.
 """
+PRECHECK = """- `inputs/precheck/listing.md` (also `listing.parquet`): a data review listing from a fixed set of checks a data
+  manager ran on the snapshot (no AI). Each row is a finding: check, subject, visit, form, item, value, problem, suggestion.
+  No value was changed. A finding is something to look at, not a ruling: decide each with the rules and rulings, and
+  put what it means for {DATASET} in the card. A finding with study subject `*` is about the whole study.
+"""
 LOOKUP_TASK = "Dataset: {DATASET}. Write `knowledge/notes/{dataset}.md` as your instructions describe, then stop.\n"
 
 
@@ -52,7 +57,7 @@ def core_lines(summary: dict[str, Any] | None, conformance: str = "CORE") -> lis
 
 def compose(dataset: str, round_no: int, max_rounds: int, *, knowledge: bool, checks: tuple[dict | None, dict | None] | None,
             previous: tuple[dict | None, dict | None] | None, counterexamples: list[dict[str, Any]] | None,
-            template: Path = TEMPLATE, conformance: str = "CORE") -> str:
+            template: Path = TEMPLATE, conformance: str = "CORE", precheck: bool = False) -> str:
     """The message for one agent session. CHECKS: (engine, CORE) on the current spec inside this round.
     PREVIOUS: (engine, CORE) at the end of the previous, not accepted, round."""
     parts: list[str] = []
@@ -70,6 +75,7 @@ def compose(dataset: str, round_no: int, max_rounds: int, *, knowledge: bool, ch
     text = template.read_text(encoding="utf-8")
     return text.format(DATASET=dataset.upper(), dataset=dataset, round=round_no, max_rounds=max_rounds,
                        knowledge=KNOWLEDGE.format(dataset=dataset, DATASET=dataset.upper()) if knowledge else "",
+                       precheck=PRECHECK.format(DATASET=dataset.upper()) if precheck else "",
                        feedback="\n".join(parts))
 
 

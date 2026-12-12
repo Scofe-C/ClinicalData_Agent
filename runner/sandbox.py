@@ -174,6 +174,24 @@ def build(inputs_dir: Path, arm: str, run_id: str, root: Path, knowledge: bool =
     return b
 
 
+def add_precheck(b: Box) -> dict[str, Any]:
+    """Run the fixed pre-check (tools.precheck, no AI) on the box's ODM snapshot and put its data review listing in
+    the inputs, as a data manager's listing would arrive. Values-free summary for the run record."""
+    from tools import precheck
+
+    listing = precheck.run(b.box / "inputs" / "odm" / "snapshot.xml")
+    out = b.box / "inputs" / "precheck"
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "listing.md").write_text(precheck.markdown(listing), encoding="utf-8", newline="\n")
+    listing.write_parquet(out / "listing.parquet")
+    for name in ("listing.md", "listing.parquet"):
+        b.files.append({"path": f"inputs/precheck/{name}", "sha256": sha256((out / name).read_bytes())})
+    return {"version": precheck.VERSION, "findings": listing.height,
+            "by_check": dict(sorted(listing.group_by("check").len().rows())),
+            "listing_sha256": sha256((out / "listing.md").read_bytes()),
+            "study_checks_sha256": sha256(precheck.STUDY_CHECKS.read_bytes())}
+
+
 TRAP_IDS = re.compile(r"\b[CSHX]\d{2}\b|\bprobe\s?\d{2}\b", re.I)
 INDEX_KEYS = ("excerpt", "source", "section", "pages")
 

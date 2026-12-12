@@ -1,0 +1,13 @@
+# Pre-check A/B (docs/experiment/precheck-ab.md): stage 1, dev, R1 only, WITH the pre-check listing.
+# The pair differs only in `precheck`; same template (task-stage1.v3), arm, model and budget.
+name: s1-dev-dm-sonnet-pc
+variant: dev
+arm: B
+datasets: [dm]
+model: sonnet
+agent_prompt: agent/prompts/sdtm-mapper.v1.md
+max_rounds: 1
+budget_usd: 2.0
+task_template: agent/prompts/task-stage1.v3.md
+resume_session: true
+precheck: true

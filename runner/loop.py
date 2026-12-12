@@ -251,6 +251,7 @@ def run(cfg: RunConfig, agent: Any, ref: Path, *, runs_root: Path | None = None,
     run_id = f"{started:%Y%m%d-%H%M%S}-{cfg.name}-{uuid.uuid4().hex[:6]}"
     root = runs_root or sandbox.runs_root()
     b = sandbox.build(vp.inputs, cfg.arm, uuid.uuid4().hex[:12], root, datasets=list(cfg.datasets))
+    precheck_info = sandbox.add_precheck(b) if cfg.precheck else None
     conformance = "CORE"
     if cfg.stage == 2:   # the ADaM checks replace CORE in the round (owner decision, P4b)
         from tools import adam_checks
@@ -311,7 +312,7 @@ def run(cfg: RunConfig, agent: Any, ref: Path, *, runs_root: Path | None = None,
                     checks_arg = None
                 prompt = task.compose(ds, r, max_rounds, knowledge=b.knowledge, checks=checks_arg, previous=previous,
                                       counterexamples=examples if r == 3 else None, template=template,
-                                      conformance=conformance)
+                                      conformance=conformance, precheck=cfg.precheck)
                 turn = agent.run(b, prompt, session_id=sid, resume=sid is not None and s == 2)
                 transcripts.append(turn.transcript)
                 (rdir).mkdir(parents=True, exist_ok=True)
@@ -383,7 +384,8 @@ def run(cfg: RunConfig, agent: Any, ref: Path, *, runs_root: Path | None = None,
                     "lookup_prompt_sha256": sha256(lookup_prompt.read_bytes()) if lookup_prompt else None, "sessions": sessions},
         "engine": engine_info(), "core": {"version": installed_core, "versions_seen": core_versions},
         "data": {"variant": cfg.variant, "arm": cfg.arm, "pool": vp.pool, "pool_seed": pool_seed, "injection_seed": injection_seed,
-                 "inputs_manifest_sha256": sha256((vp.inputs / "MANIFEST.json").read_bytes())},
+                 "inputs_manifest_sha256": sha256((vp.inputs / "MANIFEST.json").read_bytes()),
+                 "precheck": precheck_info},
         "knowledge": {"by_round": knowledge_by_round},
         "tokens": tokens, "cost_usd": round(cost, 6),
         "box": {"files_sha256": sha256(json.dumps(b.files, sort_keys=True).encode()),

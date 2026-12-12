@@ -18,6 +18,7 @@ import pytest
 from runner import audit, config, loop, sandbox, task
 from runner.agents import ScriptedAgent
 from test_build_inputs import FORBIDDEN
+from tools import precheck
 
 FIXTURES = Path(__file__).parent / "fixtures"
 SEX = ["F", "f", "M", "M", "F"]          # what the ODM fixture collects for S01..S05
@@ -297,7 +298,8 @@ def test_config_errors(doc: dict[str, Any]) -> None:
 def test_agent_visible_text_is_neutral(tmp_path: Path, ref: Path) -> None:
     texts = [(loop.REPO / "agent" / "prompts" / n).read_text(encoding="utf-8")
              for n in ("sdtm-mapper.v1.md", "knowledge-lookup.v1.md", "task-stage1.v1.md", "adam-deriver.v1.md",
-                       "task-stage2.v1.md", "task-stage2.v2.md", "task-stage2.v3.md", "task-stage2.v4.md", "task-stage2.v5.md")] + [task.lookup("dm")]
+                       "task-stage2.v1.md", "task-stage2.v2.md", "task-stage2.v3.md", "task-stage2.v4.md", "task-stage2.v5.md",
+                       "task-stage1.v2.md", "task-stage1.v3.md")] + [task.lookup("dm"), task.PRECHECK]
     texts += [task.compose("adsl", 1, 3, knowledge=False, checks=({"status": "succeeded", "issues": []}, None), previous=None,
                            counterexamples=None, template=loop.REPO / "agent" / "prompts" / "task-stage2.v1.md",
                            conformance="ADaM checks")]
@@ -717,3 +719,21 @@ def test_fixed_r2_condition_for_split_runs() -> None:
         cfg(r2_condition="retry", knowledge_control=True)
     with pytest.raises(config.ConfigError, match="knowledge or retry"):
         cfg(r2_condition="maybe")
+
+
+def test_precheck_listing_is_an_input_and_recorded(ref: Path, runkw: dict[str, Any]) -> None:
+    agent = ScriptedAgent(step)
+    t3 = "agent/prompts/task-stage1.v3.md"
+    rec = loop.run(cfg(precheck=True, task_template=t3, max_rounds=1), agent, ref, **runkw)
+    assert rec["valid"], rec["invalid_reasons"]
+    pc = rec["data"]["precheck"]
+    assert pc["version"] == precheck.VERSION and pc["findings"] == sum(pc["by_check"].values())
+    assert "inputs/precheck/listing.md" in agent.prompts[0] and "{precheck}" not in agent.prompts[0]
+    off = loop.run(cfg(task_template=t3, max_rounds=1), ScriptedAgent(step), ref, **runkw)
+    assert off["data"]["precheck"] is None
+    assert off["prompts"]["template_sha256"] == rec["prompts"]["template_sha256"]   # one template for both groups
+
+
+def test_precheck_config_is_stage1_only() -> None:
+    with pytest.raises(config.ConfigError, match="stage 1 only"):
+        cfg(precheck=True, stage=2, datasets=["adsl"])
