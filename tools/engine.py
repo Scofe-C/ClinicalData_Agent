@@ -6,8 +6,8 @@ made relative, anything else that looks local is redacted.
 
 Usage:
     uv run python -m tools.engine selftest [--out FILE]
-    uv run python -m tools.engine check SPEC [--out FILE]
-    uv run python -m tools.engine run SPEC [--save] [--out FILE]
+    uv run python -m tools.engine check SPEC|PROJECT [--out FILE]
+    uv run python -m tools.engine run SPEC|PROJECT [--save] [--out FILE]
 
 Exit status: 0 succeeded, 1 failed or has error findings, 2 usage error.
 """
@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import yamaa
+import yaml
 
 from tools.check_no_local_paths import build_patterns, machine_identifiers
 
@@ -122,11 +123,21 @@ def cmd_selftest() -> dict[str, Any]:
     }
 
 
+def _is_project(path: Path) -> bool:
+    """A yamaa file declares its kind in `type:`; projects carry functions and several specs."""
+    try:
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError, UnicodeDecodeError):
+        return False
+    return isinstance(doc, dict) and doc.get("type") == "project"
+
+
 def cmd_check(spec: Path) -> dict[str, Any]:
     res = _base("check")
     res["spec"] = _spec_arg(spec)
     try:
-        chk = yamaa.spec(res["spec"]).check()
+        target = yamaa.project(res["spec"]) if _is_project(spec) else yamaa.spec(res["spec"])
+        chk = target.check()
         res.update(status=chk.status, issues=table_rows(chk.issues))
     except yamaa.Error as e:
         res.update(status="error", message=str(e), issues=table_rows(e.issues))
@@ -137,6 +148,17 @@ def cmd_run(spec: Path, save: bool) -> dict[str, Any]:
     res = _base("run")
     res["spec"] = _spec_arg(spec)
     try:
+        if _is_project(spec):
+            prun = yamaa.project(res["spec"]).run()
+            res.update(status=prun.status, issues=table_rows(prun.issues),
+                       members={n: {"status": prun[n].status} for n in prun.names})
+            for n in prun.names:
+                if prun[n].status == "succeeded" and prun[n].output is not None:
+                    o = prun[n].output
+                    res["members"][n].update(rows=o.num_rows, columns=list(o.column_names))
+            if save and prun.status == "succeeded":
+                res["saved"] = prun.save()
+            return res
         run = yamaa.spec(res["spec"]).run()
         res.update(status=run.status, issues=table_rows(run.issues))
         if run.status == "succeeded":

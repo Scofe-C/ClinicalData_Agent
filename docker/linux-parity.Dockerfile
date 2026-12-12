@@ -28,6 +28,7 @@ RUN uv sync --frozen --no-install-project && rm -rf /root/.cache
 COPY tools/ tools/
 COPY tests/ tests/
 COPY eval/ eval/
+COPY runner/ runner/
 COPY datagen/ datagen/
 COPY pipeline/decisions/ pipeline/decisions/
 

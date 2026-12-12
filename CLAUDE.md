@@ -81,7 +81,7 @@ Writing: one fact per sentence. Plain words first, technical term in parentheses
 | `knowledge-lookup` | `pipeline/standards/`, public spec examples, decisions | returns excerpts with source only | reference, ledger, target study spec |
 | `judge` | everything incl. reference + ledger | attribution in `experiments/<run_id>/` | — (never writes specs) |
 
-Isolation: each run executes in a fresh copy containing only allowed inputs (stage-1 inputs: the files `$REFERENCE_DIR/inputs/<variant>/MANIFEST.json` lists for the run's arm, copied to the run's `inputs/`; ADR 0006), plus `permissions.deny` in `.claude/settings.json`. Agents see standards only through `pipeline/standards/excerpts/`.
+Isolation: each run executes in a fresh sandbox outside the repo (`runner.sandbox`) containing only allowed inputs (stage-1 inputs: the files `$REFERENCE_DIR/inputs/<variant>/MANIFEST.json` lists for the run's arm, copied to the run's `inputs/`; ADR 0006). The agent runs headless with `--restricted` (file tools confined to the sandbox, no settings or CLAUDE.md loaded) and may run only `ctool profile|engine|card` (`tools/launch.py`: tools read-only outside the sandbox, spec paths confined, an audit hook blocks file access outside the run, subprocesses and sockets). `runner.audit` scans the transcript and every function the agent wrote. `permissions.deny` in `.claude/settings.json` guards this repo's own sessions. Agents see standards only through `pipeline/standards/excerpts/`.
 Agents see data **profiles** by default (distributions, outliers, sample rows), not full datasets.
 Agent prompts are plain markdown; tools are plain Python CLIs. Nothing Claude-Code-specific in tool logic, so the platform can move later.
 
@@ -132,7 +132,7 @@ uv run pytest
 ```
 
 ## Environment
-- Variables in `.env` (gitignored, template `.env.example`): `CDISC_STANDARDS_DIR`, `REFERENCE_DIR`, `CORE_DIR`. Missing → fail loud.
+- Variables in `.env` (gitignored, template `.env.example`): `CDISC_STANDARDS_DIR`, `REFERENCE_DIR`, `CORE_DIR`. Missing → fail loud. Optional `RUNS_DIR` (run sandboxes; default: system temp dir).
 - Paths via `pathlib`, relative or env-based only. No local paths/usernames/hostnames in git (`tools.check_no_local_paths`, run by pytest).
 
 ## Local working files (not in git)
