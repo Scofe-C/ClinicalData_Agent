@@ -10,7 +10,7 @@ Agents write specs. A deterministic engine (yamaa) produces data. Validators and
 - Conformance: `cdisc-rules-engine` (CORE) using the rules cache shipped in its repo; no API key needed.
 - Data I/O: `pyreadstat` / `pandas.read_sas` (XPT), `pyreadr` (pharmaverse .rda), `lxml` (ODM).
 - Agents: Claude Code subagents (`.claude/agents/*.md`), driven headless by a Python runner.
-- Dev on Windows, runs on Linux. Both must pass `yamaa` selftest with identical engine info.
+- Dev on Windows, runs on Linux (verified in Docker, ADR 0002). `tools.parity compare` must show zero differences.
 
 ## Architecture
 Three stages. Each stage stands alone and is reviewed alone. Never skip a stage.

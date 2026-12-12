@@ -1,0 +1,14 @@
+# Allow-list: send only what the parity image needs.
+*
+!pyproject.toml
+!uv.lock
+!.python-version
+!tools/
+!tests/
+!eval/
+!datagen/
+
+# Never, even inside allowed dirs
+**/__pycache__
+**/.pytest_cache
+**/*.pyc

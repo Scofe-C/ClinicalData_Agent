@@ -36,10 +36,13 @@ Pinned: yamaa 0.9.0 (language 1.0). Re-verify every section when the pin changes
 `info()` carries `host`, `host_version` and `platform`, which differ between Windows and Linux by design.
 - **Must match** (`tools.engine.PARITY_KEYS`): `version`, `language_versions`, `features`.
 - **Recorded only** (`RECORD_ONLY_KEYS`): `host`, `host_version`, `platform`.
-- Selftest and info alone do not prove the two platforms behave the same. The parity check also compares the hashes of all probe outputs (U3).
+- Selftest and info alone do not prove the two platforms behave the same, so `tools/parity.py` also compares, for every probe spec, the status, the issue signature and the output hash. Setup is in ADR 0002.
 
-Windows baseline: version 0.9.0, language 1.0, features `odm, parquet, readstat, yaml`, selftest 5/5.
-Reproduce with `uv run python -m tools.engine selftest --out build/info-win.json`.
+[Verified] 2026-12-11, Windows vs Linux (Docker):
+- Both platforms report version 0.9.0, language 1.0 and features `odm, parquet, readstat, yaml`.
+- Selftest passed 5/5 on both.
+- `tools.parity compare` found 0 differences.
+- Python patch levels differ (3.12.13 vs 3.12.16). This field is recorded only.
 
 ## 4. Probes (U4)
 
