@@ -8,7 +8,7 @@ Agents write specs. A deterministic engine (yamaa) produces data. Validators and
 - Python 3.12 (CORE requires <3.13), managed with `uv`, lockfile committed.
 - Engine: `yamaa` (PyPI), version pinned. Record `yamaa.info()` output with every run.
 - Conformance: `cdisc-rules-engine` (CORE) using the rules cache shipped in its repo; no API key needed.
-- Data I/O: `pyreadstat` / `pandas.read_sas` (XPT), `pyreadr` (pharmaverse .rda), `lxml` (ODM).
+- Data I/O: `pyreadstat` (XPT), `rdata` via `datagen/rda.py` (pharmaverse .rda; keeps labels and R types), `lxml` (ODM).
 - Agents: Claude Code subagents (`.claude/agents/*.md`), driven headless by a Python runner.
 - Dev on Windows, runs on Linux (verified in Docker, ADR 0002). `tools.parity compare` must show zero differences.
 
@@ -115,6 +115,7 @@ uv sync                                   # install
 uv run python -m tools.engine selftest    # yamaa selftest + info
 uv run python -m tools.profile <dataset>  # data profile for agents
 uv run python -m tools.engine check|run <spec>
+uv run --env-file .env python -m datagen.fetch_reference [--lock]   # reference data -> $REFERENCE_DIR
 uv run python -m tools.core <dir>         # CORE conformance
 uv run python -m eval.diff <out> <ref>
 uv run python -m runner --config experiments/<cfg>.yaml

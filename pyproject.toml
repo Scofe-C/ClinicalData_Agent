@@ -12,7 +12,8 @@ dependencies = [
     "cdisc-rules-engine==1.0.0",
     # Data I/O
     "pyreadstat>=1.2.9",
-    "pyreadr>=0.5",
+    # pharmaverse .rda reader: keeps variable labels and exact R types (pyreadr drops both; P1 spike)
+    "rdata>=1.1,<2",
     "lxml>=5.2",
     "polars>=1.0",
     # Direct use: yamaa Table.to_arrow() in tools/parity.py (was only transitive via CORE)

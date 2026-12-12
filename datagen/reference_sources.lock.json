@@ -1,0 +1,62 @@
+{
+  "adam/adae": {
+    "url": "https://raw.githubusercontent.com/pharmaverse/pharmaverseadam/v1.4.0/data/adae.rda",
+    "sha256": "f843599026789f56c7f4ae011e65937a33ee3e8b298ec807dc3611a17aa18b16",
+    "bytes": 54178
+  },
+  "adam/adsl": {
+    "url": "https://raw.githubusercontent.com/pharmaverse/pharmaverseadam/v1.4.0/data/adsl.rda",
+    "sha256": "0e6b5190f1925ae50e33fb6eacadcbcf4bc2dbc92929b806d155f808ccb38974",
+    "bytes": 14077
+  },
+  "adam/advs": {
+    "url": "https://raw.githubusercontent.com/pharmaverse/pharmaverseadam/v1.4.0/data/advs.rda",
+    "sha256": "2dcfd14152137eeea8ef33bbae83f4010dcd6a2d9b0f0b1b206ef706344ce445",
+    "bytes": 489427
+  },
+  "sdtm/ae": {
+    "url": "https://raw.githubusercontent.com/pharmaverse/pharmaversesdtm/v1.5.0/data/ae.rda",
+    "sha256": "dae58611f970a2bed9071999da3c390548c66d58a1e5430472a935aadc887c17",
+    "bytes": 22760
+  },
+  "sdtm/dm": {
+    "url": "https://raw.githubusercontent.com/pharmaverse/pharmaversesdtm/v1.5.0/data/dm.rda",
+    "sha256": "36364acc1d1e16fc72d6b28d04a9677df2375f543a46abe75d609de9835176fb",
+    "bytes": 8097
+  },
+  "sdtm/ds": {
+    "url": "https://raw.githubusercontent.com/pharmaverse/pharmaversesdtm/v1.5.0/data/ds.rda",
+    "sha256": "130a453b53afe5cb43c1bc61f77149243c6ffdafd1c002911125ff3bedd47383",
+    "bytes": 8577
+  },
+  "sdtm/ex": {
+    "url": "https://raw.githubusercontent.com/pharmaverse/pharmaversesdtm/v1.5.0/data/ex.rda",
+    "sha256": "0a99a99542e2745a089bb8fcfac7315b38dbc1b6cedd004ff8fa83b4bf469982",
+    "bytes": 5344
+  },
+  "sdtm/suppae": {
+    "url": "https://raw.githubusercontent.com/pharmaverse/pharmaversesdtm/v1.5.0/data/suppae.rda",
+    "sha256": "730130f2cf648d45e20028a980d3f61030ca3b991968083aa45b3b9b9edc1ed0",
+    "bytes": 2142
+  },
+  "sdtm/suppdm": {
+    "url": "https://raw.githubusercontent.com/pharmaverse/pharmaversesdtm/v1.5.0/data/suppdm.rda",
+    "sha256": "e7d730ce0ba047daf6724a527b305a499e1f48827998b65f7c9877db9b772dd7",
+    "bytes": 2392
+  },
+  "sdtm/suppds": {
+    "url": "https://raw.githubusercontent.com/pharmaverse/pharmaversesdtm/v1.5.0/data/suppds.rda",
+    "sha256": "35e3aec5ba851f34a9641f572df46b0066ae3a2b89e1e60de8a920ad9300d3f4",
+    "bytes": 553
+  },
+  "sdtm/sv": {
+    "url": "https://raw.githubusercontent.com/pharmaverse/pharmaversesdtm/v1.5.0/data/sv.rda",
+    "sha256": "ed6c6c53e3d97799c07cc3893b264842c5bca22ddb03179423681ef89dbf4f5d",
+    "bytes": 10052
+  },
+  "sdtm/vs": {
+    "url": "https://raw.githubusercontent.com/pharmaverse/pharmaversesdtm/v1.5.0/data/vs.rda",
+    "sha256": "374ffe09a317e3d917e55485f014f2bc5d418296cfaec866b362d3dfa609f595",
+    "bytes": 102999
+  }
+}
