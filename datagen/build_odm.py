@@ -141,7 +141,7 @@ def make_plan(sdtm: dict[str, pl.DataFrame], design: dict[str, Any]) -> Plan:
     events = [{"oid": oid, "name": name, "visitnum": num} for (num, name), oid in sched.items()]
     visit_of: dict[tuple[str, float], tuple[str, str | None]] = {}
     subject_events: dict[str, list[tuple[str, str | None, float]]] = defaultdict(list)
-    for usubjid, grp in sv.group_by("USUBJID"):
+    for usubjid, grp in sv.group_by("USUBJID", maintain_order=True):
         rank = 0
         for r in _rows(grp.sort("SVSTDTC", "VISITNUM")):
             if r["VISIT"].startswith(prefix):
@@ -215,7 +215,7 @@ def make_plan(sdtm: dict[str, pl.DataFrame], design: dict[str, Any]) -> Plan:
                     coverage.difference_update({(ds, r["_row"], it.var) for it in specs})
         elif layout == "log":
             specs = [register(i, ds) for i in form["items"]]
-            for (usubjid,), grp in df.group_by(["USUBJID"]):
+            for (usubjid,), grp in df.group_by(["USUBJID"], maintain_order=True):
                 for n, r in enumerate(_rows(grp.sort(form["order_by"])), start=1):
                     inst = Instance(skey[usubjid], common, None, form["oid"], form["group"]["oid"], str(n))
                     for it in specs:
@@ -224,7 +224,7 @@ def make_plan(sdtm: dict[str, pl.DataFrame], design: dict[str, Any]) -> Plan:
         elif layout in ("visit", "visit_log"):
             specs = [register(i, ds) for i in form["items"]]
             unsched_only = {i["oid"] for i in form["items"] if i.get("only_event") == "unscheduled"}
-            for (usubjid, visitnum), grp in df.group_by(["USUBJID", "VISITNUM"]):
+            for (usubjid, visitnum), grp in df.group_by(["USUBJID", "VISITNUM"], maintain_order=True):
                 rows = _rows(grp.sort(form["order_by"]) if layout == "visit_log" else grp)
                 if layout == "visit" and len(rows) > 1:
                     raise BuildError(f"{ds}: more than one record per subject and visit")
@@ -241,7 +241,21 @@ def make_plan(sdtm: dict[str, pl.DataFrame], design: dict[str, Any]) -> Plan:
             instances += _horizontal(form, ds, df, skey, where, register, add, alias)
         else:
             raise BuildError(f"unknown layout {layout}")
+    # ItemDef/ItemRef order follows the design, never the order items happen to be met in the data
+    rank = {oid: i for i, oid in enumerate(design_item_order(design))}
+    unknown = sorted(set(items) - set(rank))
+    if unknown:
+        raise BuildError(f"items not in the design order: {unknown}")
+    items = dict(sorted(items.items(), key=lambda kv: rank[kv[0]]))
     return Plan(events, dict(subject_events), instances, items, dict(decodes), numeric_items, coverage)
+
+
+def design_item_order(design: dict[str, Any]) -> list[str]:
+    out: list[str] = []
+    for f in design["forms"]:
+        out += [i["oid"] for i in f.get("items", []) + f.get("group_items", [])]
+        out += [f"IT.VS.{t['code']}.{ti['suffix']}" for t in f.get("tests", []) for ti in f.get("test_items", [])]
+    return out
 
 
 def _horizontal(form, ds, df, skey, where, register, add, alias) -> list[Instance]:
@@ -252,10 +266,10 @@ def _horizontal(form, ds, df, skey, where, register, add, alias) -> list[Instanc
     unknown = set(df[form["test_var"]].unique().to_list()) - set(tests)
     if unknown:
         raise BuildError(f"{ds}: tests missing from the design: {sorted(unknown)}")
-    for (usubjid, visitnum), grp in df.group_by(["USUBJID", "VISITNUM"]):
+    for (usubjid, visitnum), grp in df.group_by(["USUBJID", "VISITNUM"], maintain_order=True):
         event, erep = where(ds, usubjid, visitnum)
         n_rep = 0
-        for (kval,), sub in sorted(grp.group_by([gkey]), key=lambda kv: (kv[0][0] is None, kv[0][0] or 0)):
+        for (kval,), sub in sorted(grp.group_by([gkey], maintain_order=True), key=lambda kv: (kv[0][0] is None, kv[0][0] or 0)):
             gid = next(g for g, spec in groups.items()
                        if (spec["when_group_key"] == "present") == (kval is not None))
             if groups[gid]["repeating"]:

@@ -179,3 +179,21 @@ def test_edc_visit_number_only_on_unscheduled_visits(built) -> None:
     nums = [(r["StudyEventOID"], r["Value"]) for r in t if r["ItemOID"] == "IT.VISIT.UNSVISNUM"]
     assert nums == [("SE.UNSCHED", "3.1")]
     assert s["lossless"]["ok"]
+
+
+def test_bytes_do_not_depend_on_row_order(tmp_path: Path) -> None:
+    """Regression (P2 U4): polars group_by order once leaked into ItemDef order (1 build in 3 differed)."""
+    ref = _pool(tmp_path / "reference")
+    first = bo.build(ref)["xml_sha256"]
+    d = ref / "pool80" / "sdtm"
+    for p in d.glob("*.parquet"):
+        pl.read_parquet(p).reverse().write_parquet(p)
+    assert bo.build(ref)["xml_sha256"] == first
+
+
+def test_itemdef_order_follows_the_design(built) -> None:
+    ref, _ = built
+    got = [i.get("OID") for i in _xml(ref).xpath("//o:ItemDef", namespaces=NS)]
+    design = bo.yaml.safe_load(bo.DESIGN.read_text(encoding="utf-8"))
+    order = [o for o in bo.design_item_order(design) if o in got]
+    assert got == order
