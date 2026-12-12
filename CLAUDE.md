@@ -7,7 +7,7 @@ Agents write specs. A deterministic engine (yamaa) produces data. Validators and
 ## Stack
 - Python 3.12 (CORE requires <3.13), managed with `uv`, lockfile committed.
 - Engine: `yamaa` (PyPI), version pinned. Record `yamaa.info()` output with every run.
-- Conformance: `cdisc-rules-engine` (CORE) using the rules cache shipped in its repo; no API key needed.
+- Conformance: CORE 1.0.0 from its pinned source archive at `$CORE_DIR` (`tools.core install`); offline rules cache, no API key. No ADaMIG rules and no CT value checks without Define-XML (ADR 0005).
 - Data I/O: `pyreadstat` (XPT), `rdata` via `datagen/rda.py` (pharmaverse .rda; keeps labels and R types), `lxml` (ODM).
 - Agents: Claude Code subagents (`.claude/agents/*.md`), driven headless by a Python runner.
 - Dev on Windows, runs on Linux (verified in Docker, ADR 0002). `tools.parity compare` must show zero differences.
@@ -109,21 +109,23 @@ model id, prompt hashes, yamaa version + info, CORE version, data seed, knowledg
 - Do not open the test split before the experiment ends.
 - No production code until the plan for that phase is agreed.
 
-## Commands (planned — to be created in P0/P4)
+## Commands
 ```
 uv sync                                   # install
 uv run python -m tools.engine selftest    # yamaa selftest + info
-uv run python -m tools.profile <dataset>  # data profile for agents
+uv run python -m tools.profile <dataset>  # data profile for agents            (planned, P4)
 uv run python -m tools.engine check|run <spec>
 uv run --env-file .env python -m datagen.fetch_reference [--lock]   # reference data -> $REFERENCE_DIR
-uv run python -m tools.core <dir>         # CORE conformance
-uv run python -m eval.diff <out> <ref>
-uv run python -m runner --config experiments/<cfg>.yaml
+uv run --env-file .env python -m tools.core install|validate <dir> -s sdtmig -v 3-4 --out <report>
+uv run --env-file .env python -m datagen.adapt_reference           # adaptations + pool80 (judge-side)
+uv run python -m eval.diff <out> <ref>                                    (planned, P4)
+uv run python -m runner --config experiments/<cfg>.yaml                    (planned, P4)
+uv run python -m tools.parity collect|compare ...                          # Windows/Linux parity (ADR 0002)
 uv run pytest
 ```
 
 ## Environment
-- Variables in `.env` (gitignored, template `.env.example`): `CDISC_STANDARDS_DIR`, `REFERENCE_DIR`. Missing → fail loud.
+- Variables in `.env` (gitignored, template `.env.example`): `CDISC_STANDARDS_DIR`, `REFERENCE_DIR`, `CORE_DIR`. Missing → fail loud.
 - Paths via `pathlib`, relative or env-based only. No local paths/usernames/hostnames in git (`tools.check_no_local_paths`, run by pytest).
 
 ## Local working files (not in git)
@@ -132,4 +134,4 @@ uv run pytest
 
 ## Pointers
 - Trap catalog: `docs/experiment/trap-catalog.md`
-- Target standards: SDTMIG v3.4, ADaMIG v1.3 (verify pharmaverseadam's version in P1)
+- Target standards: SDTMIG v3.4, ADaMIG v1.3. Reference source (pharmaverse, CDISC pilot) declares SDTMIG 3.1.2 / ADaM 2.1; gaps and owner-approved adaptations: `docs/experiment/reference-gap-report.md`, ADR 0005.
