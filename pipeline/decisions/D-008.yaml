@@ -1,8 +1,6 @@
 id: D-008
 question: "How are visits identified?"
 ruling: >-
-  Scheduled visits take VISITNUM and VISIT from the visit schedule (inputs/design/visit_schedule.csv) by ODM study event. Unscheduled visits take VISITNUM from the EDC-assigned visit number item (IT.VISIT.UNSVISNUM), and VISIT = "UNSCHEDULED " || VISITNUM written as its shortest number text. SVENDTC = SVSTDTC.
+  Scheduled visits take VISITNUM, VISIT and VISITDY from the visit schedule (inputs/design/visit_schedule.parquet) by ODM study event; VISITDY is null for unscheduled visits. Unscheduled visits take VISITNUM from the EDC-assigned visit number item (IT.VISIT.UNSVISNUM), and VISIT = "UNSCHEDULED " || VISITNUM written as its shortest number text. SVENDTC = SVSTDTC.
 who: owner
 date: 2026-12-11
-evidence: "VISIT 100%; SVENDTC 100%; unscheduled VISITNUM carried by the ODM (owner ruling); datagen.derivation_check on pool80, 2026-12-11"
-related_traps: [S04]

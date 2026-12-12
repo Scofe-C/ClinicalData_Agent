@@ -4,5 +4,3 @@ ruling: >-
   ARM is the decode of the randomization code (ARMCD) in the CRF codelist CL.ARM. Subjects without a randomization record get ARMNRS = SCREEN FAILURE, and ARM/ARMCD/ACTARM/ACTARMCD are null (SDTMIG 3.4 style). ACTARMCD is assigned from the maximum EXDOSE received: 0 -> Pbo, 54 -> Xan_Lo, 81 -> Xan_Hi. ACTARM is its decode in CL.ARM.
 who: owner
 date: 2026-12-11
-evidence: "ARMNRS 100%; ACTARMCD 100% (copying ARMCD would differ for 3 subjects) (n=80); datagen.derivation_check on pool80, 2026-12-11"
-related_traps: [C05, C06]

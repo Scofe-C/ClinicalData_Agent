@@ -1,8 +1,6 @@
 id: D-012
 question: "How are the SUPPDM completer flags derived?"
 ruling: >-
-  For n in 8, 16, 24: a SUPPDM record with QNAM = COMPLT<n> and QVAL = Y exists exactly when the subject has the visit WEEK <n>; no record otherwise. QLABEL and QORIG come from inputs/design/supp_qualifiers.csv. EFFICACY is not derivable from this study's data and is outside the zero-diff scope.
+  For n in 8, 16, 24: a SUPPDM record with QNAM = COMPLT<n> and QVAL = Y exists exactly when the subject has the visit WEEK <n>; no record otherwise. QLABEL and QORIG come from inputs/design/supp_qualifiers.parquet.
 who: owner
 date: 2026-12-11
-evidence: "record set exact for COMPLT8/16/24 (0 extra, 0 missing); datagen.derivation_check on pool80, 2026-12-11"
-related_traps: []

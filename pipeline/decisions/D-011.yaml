@@ -1,8 +1,6 @@
 id: D-011
 question: "How is SUPPAE AETRTEM derived?"
 ruling: >-
-  One SUPPAE record per AE with IDVAR = AESEQ and QNAM = AETRTEM. QVAL = Y when AESTDTC is a complete date on or after RFXSTDTC, otherwise N (including partial start dates). QLABEL, QORIG and QEVAL come from inputs/design/supp_qualifiers.csv.
+  One SUPPAE record per AE with IDVAR = AESEQ and QNAM = AETRTEM. QVAL = Y when AESTDTC is a complete date on or after RFXSTDTC, otherwise N (including partial start dates). QLABEL, QORIG and QEVAL come from inputs/design/supp_qualifiers.parquet.
 who: owner
 date: 2026-12-11
-evidence: "100% (n=273); datagen.derivation_check on pool80, 2026-12-11"
-related_traps: [C11]

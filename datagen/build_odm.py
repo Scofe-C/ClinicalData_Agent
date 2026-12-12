@@ -1,7 +1,7 @@
 """Build the clean ODM-XML snapshot from the reference pool (judge-side).
 
 Reads   $REFERENCE_DIR/pool80/sdtm/*.parquet and datagen/odm_design.yaml (the answer key)
-Writes  $REFERENCE_DIR/inputs/odm/clean.xml             agent-distributable input
+Writes  $REFERENCE_DIR/inputs/odm/snapshot.xml             agent-distributable input
         $REFERENCE_DIR/odm/provenance-clean.json        judge-only: ItemData <-> source row/variable
 Prints  a values-free summary, including the lossless read-back check (via yamaa.read_odm).
 
@@ -443,7 +443,7 @@ def build(ref: Path, design_path: Path = DESIGN) -> dict[str, Any]:
     sdtm = load_pool(ref / "pool80" / "sdtm")
     plan = make_plan(sdtm, design)
     xml = render(plan, design)
-    out = ref / "inputs" / "odm" / "clean.xml"
+    out = ref / "inputs" / "odm" / "snapshot.xml"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(xml)
     prov = ref / "odm" / "provenance-clean.json"

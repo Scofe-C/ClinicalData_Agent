@@ -4,5 +4,3 @@ ruling: >-
   SITEID and SUBJID come from the ODM SubjectKey (SITEID-SUBJID). USUBJID = "01-" || SITEID || "-" || SUBJID. STUDYID = CDISCPILOT01. DOMAIN = the dataset name. AGEU = YEARS.
 who: owner
 date: 2026-12-11
-evidence: "USUBJID 100% (n=80); STUDYID/DOMAIN/AGEU constant 100%; datagen.derivation_check on pool80, 2026-12-11"
-related_traps: []

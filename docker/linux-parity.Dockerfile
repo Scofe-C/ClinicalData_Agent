@@ -29,6 +29,7 @@ COPY tools/ tools/
 COPY tests/ tests/
 COPY eval/ eval/
 COPY datagen/ datagen/
+COPY pipeline/decisions/ pipeline/decisions/
 
 # Unprivileged runtime user; /out is the only writable mount at run time.
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin runner \

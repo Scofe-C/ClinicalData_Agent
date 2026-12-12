@@ -4,5 +4,3 @@ ruling: >-
   --SEQ numbers records within a subject from 1. AESEQ follows the AE log line order (ItemGroupRepeatKey). EXSEQ orders by EXSTDTC. DSSEQ orders by DSSTDTC, ties by CRF line order within the visit. VSSEQ orders by VSTESTCD, then VISITNUM, then VSTPTNUM (missing first).
 who: owner
 date: 2026-12-11
-evidence: "EXSEQ, DSSEQ, VSSEQ 100%; AESEQ by construction of the CRF log; datagen.derivation_check on pool80, 2026-12-11"
-related_traps: [C17]

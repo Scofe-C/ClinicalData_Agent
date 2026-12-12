@@ -8,12 +8,21 @@ version: 1
 study:
   oid: STUDY.CDISCPILOT01
   name: CDISCPILOT01
-  description: Clean ODM regenerated from the P1 reference pool
+  # Agent-visible strings: must not reveal the data's origin or whether traps were injected
+  # (tests/test_build_inputs.py::test_agent_visible_metadata_is_neutral).
+  description: EDC snapshot of study CDISCPILOT01
   protocol: CDISCPILOT01
-  file_oid: ODM.CLEAN.POOL80
+  file_oid: ODM.CDISCPILOT01.SNAPSHOT
   creation: "2026-12-11T00:00:00"
   mdv_oid: MDV.1
-  mdv_name: Clean v1
+  mdv_name: Study build v1
+
+# Annotated CRF (aCRF, arm B only; rendered by datagen.render_crf). Items are annotated
+# DOMAIN.VARIABLE from this file; the notes below point to rulings, never restate them.
+acrf_study_notes:
+  - "SubjectKey = SITEID-SUBJID: DM.SITEID, DM.SUBJID; DM.USUBJID, DM.STUDYID (D-001)"
+  - "Scheduled study events: VISITNUM, VISIT, VISITDY from design/visit_schedule.parquet (D-008)"
+  - "Unscheduled study event (SE.UNSCHED): SV.VISITNUM from IT.VISIT.UNSVISNUM (D-008)"
 
 # SubjectKey = SITEID + "-" + SUBJID (as an EDC screening number would read).
 subject_key: [SITEID, SUBJID]
@@ -28,6 +37,7 @@ forms:
     name: Demographics
     domain: dm
     layout: subject            # one item group per subject, in SE.COMMON
+    acrf_notes: ["SUPPDM.QNAM = COMPLT8, COMPLT16, COMPLT24 (D-012)"]
     group: {oid: IG.DM, name: Demographics}
     items:
       - {oid: IT.DM.SITEID, var: SITEID, question: Site number}
@@ -45,12 +55,13 @@ forms:
     layout: subject
     group: {oid: IG.RAND, name: Randomization}
     items:
-      - {oid: IT.RAND.ARMCD, var: ARMCD, question: Randomized treatment group, codelist: CL.ARM, decode_var: ARM}
+      - {oid: IT.RAND.ARMCD, var: ARMCD, question: Randomized treatment group, codelist: CL.ARM, decode_var: ARM, acrf_note: "ARMNRS, ACTARMCD, ACTARM (D-005)"}
   - oid: F.AE
     name: Adverse Events
     domain: ae
     layout: log                # repeating item group in SE.COMMON, repeat key = entry order
     order_by: [AESEQ]
+    acrf_notes: ["One AE record per log line; AESEQ follows the line order (D-007)", "SUPPAE.QNAM = AETRTEM (D-011)"]
     group: {oid: IG.AE, name: Adverse event log}
     items:
       - {oid: IT.AE.AESPID, var: AESPID, question: AE line identifier}
@@ -81,16 +92,16 @@ forms:
     layout: visit              # one item group per visit event (scheduled and unscheduled)
     group: {oid: IG.VISIT, name: Visit date}
     items:
-      - {oid: IT.VISIT.SVSTDTC, var: SVSTDTC, question: Visit date}
+      - {oid: IT.VISIT.SVSTDTC, var: SVSTDTC, question: Visit date, acrf_note: "SV.SVENDTC (D-008)"}
       # Owner ruling 2026-12-11 (P2 U2): EDC assigns unscheduled visit numbers; trap S04 is injected in P3.
-      - {oid: IT.VISIT.UNSVISNUM, var: VISITNUM, question: "Unscheduled visit number (assigned by EDC)", only_event: unscheduled}
+      - {oid: IT.VISIT.UNSVISNUM, var: VISITNUM, question: "Unscheduled visit number (assigned by EDC)", only_event: unscheduled, acrf_note: "SV.VISIT (D-008)"}
   - oid: F.EX
     name: Study Drug Administration
     domain: ex
     layout: visit
     group: {oid: IG.EX, name: Dosing}
     items:
-      - {oid: IT.EX.EXDOSE, var: EXDOSE, question: Dose administered (mg)}
+      - {oid: IT.EX.EXDOSE, var: EXDOSE, question: Dose administered (mg), acrf_note: "EXTRT and dose descriptors (D-006)"}
       - {oid: IT.EX.EXSTDTC, var: EXSTDTC, question: Start date of dosing period}
       - {oid: IT.EX.EXENDTC, var: EXENDTC, question: End date of dosing period}
   - oid: F.DS
@@ -111,6 +122,10 @@ forms:
     domain: vs
     layout: horizontal         # SDTM records pivoted: one item group per (visit, timepoint), one item per test
     group_keys: [VSTPTNUM]     # within the visit; null VSTPTNUM = measurements without a timepoint
+    acrf_notes:
+      - "One VS record per test item set (VSTESTCD = the test code in the item OID) per visit and timepoint"
+      - "VSTEST, VSSTRESU from design/vs_tests.parquet; VSTPTNUM, VSELTM, VSTPTREF from design/vs_timepoints.parquet (D-013)"
+      - "VSSTRESN, VSSTRESC (D-009); VSBLFL (D-010)"
     groups:
       - {oid: IG.VS_TPT, name: Blood pressure and pulse by timepoint, when_group_key: present, repeating: true}
       - {oid: IG.VS_GEN, name: Height weight temperature, when_group_key: absent, repeating: false}

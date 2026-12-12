@@ -4,5 +4,3 @@ ruling: >-
   VSBLFL = Y on records at the visit BASELINE with a non-missing result; otherwise null.
 who: owner
 date: 2026-12-11
-evidence: "100% (the usual last-value-on-or-before-first-dose rule would differ on 66 records); datagen.derivation_check on pool80, 2026-12-11"
-related_traps: [C10]

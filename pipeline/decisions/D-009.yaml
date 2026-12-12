@@ -1,8 +1,6 @@
 id: D-009
 question: "How are vital-sign results standardized?"
 ruling: >-
-  VSSTRESN converts VSORRES to standard units: HEIGHT in IN x 2.54 (cm); WEIGHT in LB x 0.4536 (kg); TEMP in F: (x - 32) x 5 / 9 (C); results already in standard units are unchanged. VSSTRESN is rounded to 2 decimals. VSSTRESC is the shortest text of VSSTRESN. VSSTRESU per test comes from inputs/design/vs_tests.csv. Note the sponsor factor 0.4536, not 0.45359237.
+  VSSTRESN converts VSORRES to standard units: HEIGHT in IN x 2.54 (cm); WEIGHT in LB x 0.4536 (kg); TEMP in F: (x - 32) x 5 / 9 (C); results already in standard units are unchanged. VSSTRESN is rounded to 2 decimals. VSSTRESC is the shortest text of VSSTRESN. VSSTRESU per test comes from inputs/design/vs_tests.parquet. Note the sponsor factor 0.4536, not 0.45359237.
 who: owner
 date: 2026-12-11
-evidence: "VSSTRESN 100% (exact 0.45359237 would differ on 74 records); VSSTRESC 100%; datagen.derivation_check on pool80, 2026-12-11"
-related_traps: [H01, H02]
