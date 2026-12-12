@@ -14,6 +14,9 @@ Generic checks (no study configuration):
   MV01 a dosing record without an end date; MV02 a missing required demographic (age)
   MU01 more than one box ticked in a tick-box group
   OT01 a coded "other" whose collected term equals another category
+  LN01 a value longer than the Length its ItemDef declares
+  MD01 metadata and data disagree on what exists: a form or item with data but no definition, a form a visit
+       references with no data, an item defined but never filled (study level, subject "*")
 Study checks (pipeline/precheck/study-checks.yaml): same_value, first_of, event_date, implies (cross-form).
 
     uv run python -m tools.precheck inputs/<variant>/odm/snapshot.xml --out listing.parquet [--md listing.md]
@@ -32,7 +35,7 @@ import yaml
 import yamaa
 from lxml import etree
 
-VERSION = "precheck 0"
+VERSION = "precheck 1"
 STUDY_CHECKS = Path(__file__).resolve().parents[1] / "pipeline" / "precheck" / "study-checks.yaml"
 ISO = re.compile(r"^\d{4}(-\d{2}(-\d{2}(T\d{2}(:\d{2}(:\d{2}(\.\d+)?)?)?)?)?)?$")
 # physiological plausibility by test and unit (adult; generic clinical ranges, not study-specific)
@@ -46,14 +49,27 @@ def metadata(odm: Path) -> dict[str, Any]:
     """Item data types and codelists from the ODM metadata, and the snapshot creation time."""
     root = etree.parse(str(odm), etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=True)).getroot()
     loc = lambda e: etree.QName(e).localname if isinstance(e.tag, str) else ""   # noqa: E731
-    items, codelists = {}, {}
+    items, codelists, forms, form_refs = {}, {}, set(), set()
     for el in root.iter():
         if loc(el) == "ItemDef":
             ref = next((c for c in el if loc(c) == "CodeListRef"), None)
-            items[el.get("OID")] = {"type": el.get("DataType"), "codelist": ref.get("CodeListOID") if ref is not None else None}
+            length = el.get("Length")
+            items[el.get("OID")] = {"type": el.get("DataType"), "codelist": ref.get("CodeListOID") if ref is not None else None,
+                                    "length": int(length) if length and length.isdigit() else None}
         elif loc(el) == "CodeList":
             codelists[el.get("OID")] = [c.get("CodedValue") for c in el if c.get("CodedValue") is not None]
-    return {"items": items, "codelists": codelists, "created": (root.get("CreationDateTime") or "")[:10]}
+        elif loc(el) == "FormDef":
+            forms.add(el.get("OID"))
+        elif loc(el) == "FormRef":
+            form_refs.add(el.get("FormOID"))
+    return {"items": items, "codelists": codelists, "forms": forms, "form_refs": form_refs,
+            "created": (root.get("CreationDateTime") or "")[:10]}
+
+
+def _study_rows(form: str | None, item: str | None, check: str, message: str) -> pl.DataFrame:
+    """A study-level finding (no subject)."""
+    return pl.DataFrame({"check": [check], "subject": ["*"], "event": [None], "form": [form], "item": [item], "value": [None],
+                         "message": [message], "suggestion": [None]}, schema={c: pl.String for c in COLUMNS})
 
 
 def _rows(df: pl.DataFrame, check: str, message: str, suggestion: Any = None) -> pl.DataFrame:
@@ -176,6 +192,24 @@ def generic(d: pl.DataFrame, meta: dict[str, Any]) -> list[pl.DataFrame]:
                 bad = w.filter((pl.col(dec).str.to_uppercase() == "OTHER") & pl.col(t).str.strip_chars().str.to_uppercase().is_in(cats))
                 out.append(_rows(bad.with_columns(ItemOID=pl.lit(t), Value=pl.col(t)), "OT01",
                                  "Coded as OTHER, but the collected term equals another category"))
+    # LN01: a value longer than the Length its ItemDef declares
+    for oid, info in items.items():
+        if info.get("length") and (info["type"] or "").lower() in ("text", "string", "integer", "float"):
+            bad = d.filter((pl.col("ItemOID") == oid) & (pl.col("Value").str.len_chars() > info["length"]))
+            out.append(_rows(bad, "LN01", f"Value is longer than the declared length {info['length']}"))
+    # MD01: metadata and data disagree on what exists (study level; only when the metadata was read)
+    if "forms" not in meta:
+        return out
+    seen_items = set(d["ItemOID"].unique().to_list())
+    seen_forms = set(d["FormOID"].unique().to_list())
+    for f in sorted(seen_forms - meta.get("forms", set())):
+        out.append(_study_rows(f, None, "MD01", "Form has data but no FormDef in the metadata"))
+    for f in sorted(meta.get("form_refs", set()) - seen_forms):
+        out.append(_study_rows(f, None, "MD01", "Form is referenced by a visit in the metadata but has no data"))
+    for o in sorted(seen_items - set(items)):
+        out.append(_study_rows(None, o, "MD01", "Item has data but no ItemDef in the metadata"))
+    for o in sorted(set(items) - seen_items):
+        out.append(_study_rows(None, o, "MD01", "Item is defined but has no value for any subject"))
     return out
 
 

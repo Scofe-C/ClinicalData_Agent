@@ -62,6 +62,21 @@ def test_cross_form_study_checks() -> None:
     assert {k: got[k] for k in ("XF01", "XF02", "XF04")} == {"XF01": 1, "XF02": 1, "XF04": 1}
 
 
+def test_length_and_metadata_presence() -> None:
+    d = _long([("1", "C", "F.DM", "1", "IT.DM.RACE", "WHITE  "), ("2", "C", "F.DM", "1", "IT.DM.RACE", "ASIAN"),
+               ("1", "C", "F.XX", "1", "IT.XX.Y", "1")])
+    meta = {"items": {"IT.DM.RACE": {"type": "text", "codelist": None, "length": 5},
+                      "IT.DM.DTHDTC": {"type": "date", "codelist": None, "length": None}},
+            "codelists": {}, "forms": {"F.DM", "F.AE"}, "form_refs": {"F.DM", "F.AE"}, "created": ""}
+    parts = [p for p in precheck.generic(d, meta) if p.height]
+    out = pl.concat(parts)
+    assert out.filter(pl.col("check") == "LN01")["subject"].to_list() == ["1"]   # 7 > 5; "ASIAN" fits
+    md = out.filter(pl.col("check") == "MD01")
+    assert sorted(zip(md["form"].to_list(), md["item"].to_list()), key=str) == sorted(
+        [("F.XX", None), ("F.AE", None), (None, "IT.XX.Y"), (None, "IT.DM.DTHDTC")], key=str)
+    assert set(md["subject"].to_list()) == {"*"}
+
+
 def test_runs_on_an_odm_file(tmp_path: Path) -> None:
     listing = precheck.run(FIXTURE)
     assert listing.columns == precheck.COLUMNS
