@@ -3,6 +3,8 @@ version: 1
 ignore_columns:
   - {column: EPOCH, reason: "absent from the reference (gap A1 accepted, P1 checkpoint)"}
   - {dataset: dm, column: RFPENDTC, reason: "no rule reproduces it from the core-set data (9/80 differ); likely uses other domains (P2 U2)"}
+  - {dataset: adsl, column: RFPENDTC, reason: "copied from DM.RFPENDTC, which is outside the stage-1 scope (owner ruling P4b U2)"}
+  - {dataset: adsl, column: LSTALVDT, reason: "the admiral template also reads LB, which is not in the core set (21/80 later in the reference) (owner ruling P4b U2)"}
 ignore_datasets:
   - {dataset: suppds, reason: "outside the core-set CRF design; absent from the dev pool (pool80), present in the test pool (owner ruling P3 U2)"}
 ignore_records:
