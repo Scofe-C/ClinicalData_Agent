@@ -15,6 +15,8 @@ dependencies = [
     "pyreadr>=0.5",
     "lxml>=5.2",
     "polars>=1.0",
+    # Direct use: yamaa Table.to_arrow() in tools/parity.py (was only transitive via CORE)
+    "pyarrow>=26",
     "pyyaml>=6.0",
     # Standards excerpt tooling (local-only excerpts; PDFs are AES-encrypted -> cryptography)
     "pypdf>=5.0",
