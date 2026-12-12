@@ -1,0 +1,12 @@
+# P4a U6 harness v2 (task message v2 + ctool schema + resumed in-round session) vs the smoke run (v1).
+name: harness-v2-clean-dm-opus
+variant: clean
+arm: A
+datasets: [dm]
+model: opus
+agent_prompt: agent/prompts/sdtm-mapper.v1.md
+lookup_prompt: agent/prompts/knowledge-lookup.v1.md
+max_rounds: 1
+budget_usd: 3.0
+task_template: agent/prompts/task-stage1.v2.md
+resume_session: true

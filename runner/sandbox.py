@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import sys
@@ -28,7 +29,7 @@ from typing import Any
 REPO = Path(__file__).resolve().parent.parent
 RUNS_ENV = "RUNS_DIR"
 AGENT_TOOLS = ("__init__.py", "launch.py", "confine.py", "profile.py", "engine.py", "card.py", "card_schema.json",
-               "check_no_local_paths.py")
+               "check_no_local_paths.py", "schema.py")
 STRIP_ENV = ("REFERENCE_DIR", "CDISC_STANDARDS_DIR", "CORE_DIR", "RUNS_DIR", "VIRTUAL_ENV", "PYTHONPATH", "PYTHONHOME",
              "PYTHONSTARTUP", "UV_PROJECT_ENVIRONMENT")
 TIES_ENV = "CLINICAL_AGENT_TIES"
@@ -39,7 +40,7 @@ EXCERPTS = REPO / "pipeline" / "standards" / "excerpts"
 YAMAA_SCHEMAS = ("spec", "project", "function", "codelists")
 WORK_DIRS = ("specs", "output", "cards")
 ALLOWED_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep",
-                 "Bash(ctool profile:*)", "Bash(ctool engine:*)", "Bash(ctool card:*)"]
+                 "Bash(ctool profile:*)", "Bash(ctool engine:*)", "Bash(ctool card:*)", "Bash(ctool schema:*)"]
 
 
 class SandboxError(RuntimeError):
@@ -169,10 +170,36 @@ def build(inputs_dir: Path, arm: str, run_id: str, root: Path, knowledge: bool =
     return b
 
 
+TRAP_IDS = re.compile(r"\b[CSHX]\d{2}\b|\bprobe\s?\d{2}\b", re.I)
+INDEX_KEYS = ("excerpt", "source", "section", "pages")
+
+
+def _neutral(rel: str, data: bytes) -> bytes:
+    """Excerpts as the agent sees them: no 'used by' notes that map them to experiment items."""
+    if rel.endswith("INDEX.json"):
+        index = json.loads(data.decode("utf-8"))
+        return (json.dumps([{k: e[k] for k in INDEX_KEYS if k in e} for e in index], indent=1) + "\n").encode("utf-8")
+    if rel.endswith(".md"):
+        lines = data.decode("utf-8").splitlines(keepends=True)
+        return "".join(ln for ln in lines if not ln.lstrip().lower().startswith("- used by:")).encode("utf-8")
+    return data
+
+
 def enable_knowledge(b: Box, source: Path = EXCERPTS) -> list[str]:
-    """The knowledge layer (R2): standards excerpts in the box and `profile --ties`. Refuses an empty layer."""
+    """The knowledge layer (R2): standards excerpts in the box and `profile --ties`.
+    Refuses an empty layer, and any excerpt that still names an experiment item after neutralizing."""
     copied: list[str] = []
-    _copy_tree(source, b.box / "knowledge" / "excerpts", copied)
+    dst = b.box / "knowledge" / "excerpts"
+    for p in sorted(source.rglob("*"), key=lambda q: q.as_posix()) if source.is_dir() else []:
+        if not p.is_file() or "__pycache__" in p.parts:
+            continue
+        rel = p.relative_to(source).as_posix()
+        data = _neutral(rel, p.read_bytes())
+        if TRAP_IDS.search(data.decode("utf-8", "replace")):
+            raise SandboxError(f"knowledge excerpt {rel} names experiment items; fix the excerpt before using it")
+        (dst / rel).parent.mkdir(parents=True, exist_ok=True)
+        (dst / rel).write_bytes(data)
+        copied.append((dst / rel).as_posix())
     if not copied:
         raise SandboxError("the knowledge layer has no excerpts (pipeline/standards/excerpts is empty or missing)")
     for c in copied:
@@ -226,11 +253,17 @@ def agent_env(b: Box, base: dict[str, str] | None = None) -> dict[str, str]:
     return env
 
 
-def claude_argv(prompt: str, model: str, budget_usd: float, system_prompt_file: Path | None = None) -> list[str]:
-    """Headless Claude Code with only the box's file tools and the ctool commands (verified in the U4 spike)."""
+def claude_argv(prompt: str, model: str, budget_usd: float, system_prompt_file: Path | None = None,
+                session_id: str | None = None, resume: bool = False) -> list[str]:
+    """Headless Claude Code with only the box's file tools and the ctool commands (verified in the U4 spike).
+    SESSION_ID: keep the session (instead of --no-session-persistence) so a later call can RESUME it."""
+    if session_id is None:
+        keep = ["--no-session-persistence"]
+    else:
+        keep = ["--resume", session_id] if resume else ["--session-id", session_id]
     argv = ["claude", "-p", prompt, "--model", model, "--restricted", "--strict-mcp-config",
             "--tools", "Read,Write,Edit,Glob,Grep,Bash", "--allowedTools", *ALLOWED_TOOLS,
-            "--permission-prompts", "none", "--no-session-persistence",
+            "--permission-prompts", "none", *keep,
             "--output-format", "stream-json", "--verbose", "--max-budget-usd", f"{budget_usd:.2f}"]
     if system_prompt_file is not None:
         argv += ["--append-system-prompt-file", str(system_prompt_file)]

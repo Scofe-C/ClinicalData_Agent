@@ -18,8 +18,10 @@ TEMPLATE = REPO / "agent" / "prompts" / "task-stage1.v1.md"
 MAX_ISSUES = 25
 
 KNOWLEDGE = """- `knowledge/excerpts/`: excerpts of the standards (SDTMIG and related), with their sources.
+- `knowledge/notes/{dataset}.md` (if present): excerpts a colleague collected for {DATASET}, with sources.
 - `ctool profile <file> --ties`: also lists records of one group that share a date value.
 """
+LOOKUP_TASK = "Dataset: {DATASET}. Write `knowledge/notes/{dataset}.md` as your instructions describe, then stop.\n"
 
 
 def engine_lines(result: dict[str, Any] | None) -> list[str]:
@@ -66,4 +68,9 @@ def compose(dataset: str, round_no: int, max_rounds: int, *, knowledge: bool, ch
                   "Revise the spec and the card where these checks show a problem; then stop."]
     text = template.read_text(encoding="utf-8")
     return text.format(DATASET=dataset.upper(), dataset=dataset, round=round_no, max_rounds=max_rounds,
-                       knowledge=KNOWLEDGE if knowledge else "", feedback="\n".join(parts))
+                       knowledge=KNOWLEDGE.format(dataset=dataset, DATASET=dataset.upper()) if knowledge else "",
+                       feedback="\n".join(parts))
+
+
+def lookup(dataset: str) -> str:
+    return LOOKUP_TASK.format(dataset=dataset, DATASET=dataset.upper())

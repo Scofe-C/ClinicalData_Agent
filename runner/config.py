@@ -25,21 +25,23 @@ class RunConfig:
     datasets: list[str]
     model: str
     agent_prompt: str | None = None          # system prompt file (repo-relative), appended to Claude Code's own
+    lookup_prompt: str | None = None         # knowledge-lookup system prompt: a lookup session opens R2
     task_template: str = "agent/prompts/task-stage1.v1.md"
     max_rounds: int = 3
     budget_usd: float = 2.0                  # per agent session
+    resume_session: bool = False             # harness: the in-round revision resumes the first session
     stage: int = 1
     agent: str = "claude"                    # claude | scripted (tests)
     extra: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         return {k: getattr(self, k) for k in ("name", "stage", "variant", "arm", "datasets", "model", "agent_prompt",
-                                               "task_template", "max_rounds", "budget_usd", "agent")}
+                                               "lookup_prompt", "task_template", "max_rounds", "budget_usd", "resume_session", "agent")}
 
 
 def parse(doc: dict[str, Any]) -> RunConfig:
-    known = {"name", "stage", "variant", "arm", "datasets", "model", "agent_prompt", "task_template", "max_rounds",
-             "budget_usd", "agent"}
+    known = {"name", "stage", "variant", "arm", "datasets", "model", "agent_prompt", "lookup_prompt", "task_template",
+             "max_rounds", "budget_usd", "resume_session", "agent"}
     unknown = sorted(set(doc) - known)
     if unknown:
         raise ConfigError(f"unknown config keys: {unknown}")
@@ -64,8 +66,9 @@ def parse(doc: dict[str, Any]) -> RunConfig:
     if doc.get("agent", "claude") not in ("claude", "scripted"):
         raise ConfigError("agent: claude or scripted")
     return RunConfig(name=doc["name"], variant=doc["variant"], arm=doc["arm"], datasets=ds, model=str(doc["model"]),
-                     agent_prompt=doc.get("agent_prompt"), task_template=doc.get("task_template", RunConfig.task_template),
-                     max_rounds=rounds, budget_usd=float(doc.get("budget_usd", 2.0)), agent=doc.get("agent", "claude"))
+                     agent_prompt=doc.get("agent_prompt"), lookup_prompt=doc.get("lookup_prompt"), task_template=doc.get("task_template", RunConfig.task_template),
+                     max_rounds=rounds, budget_usd=float(doc.get("budget_usd", 2.0)), agent=doc.get("agent", "claude"),
+                     resume_session=bool(doc.get("resume_session", False)))
 
 
 def load(path: Path) -> RunConfig:

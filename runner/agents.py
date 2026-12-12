@@ -8,6 +8,8 @@ in the same stream-json shape, so the audit and the run record treat both alike.
 from __future__ import annotations
 
 import json
+import re
+import shutil
 import subprocess
 import time
 from collections.abc import Callable
@@ -30,10 +32,23 @@ class ClaudeCLIAgent:
 
     def __init__(self, model: str, budget_usd: float, system_prompt: Path | None = None, timeout_s: int = 3600) -> None:
         self.model, self.budget_usd, self.system_prompt, self.timeout_s = model, budget_usd, system_prompt, timeout_s
+        self.sessions: set[str] = set()
 
-    def run(self, b: sandbox.Box, prompt: str) -> Turn:
+    def cleanup(self, box: Path) -> int:
+        """Delete what Claude Code kept for this box (session transcripts hold study data). The directory name
+        encodes the box path, which is unique per run, so nothing else is touched. Returns the files removed."""
+        d = Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(box.resolve()))
+        if not d.is_dir():
+            return 0
+        n = sum(1 for p in d.rglob("*") if p.is_file())
+        shutil.rmtree(d)
+        return n
+
+    def run(self, b: sandbox.Box, prompt: str, session_id: str | None = None, resume: bool = False) -> Turn:
         t0 = time.monotonic()
-        argv = sandbox.claude_argv(prompt, self.model, self.budget_usd, self.system_prompt)
+        if session_id is not None:
+            self.sessions.add(session_id)
+        argv = sandbox.claude_argv(prompt, self.model, self.budget_usd, self.system_prompt, session_id, resume)
         try:
             p = subprocess.run(argv, cwd=b.box, env=sandbox.agent_env(b), capture_output=True, text=True,
                                encoding="utf-8", errors="replace", timeout=self.timeout_s)
@@ -52,11 +67,15 @@ class ScriptedAgent:
     model = "scripted"
 
     def __init__(self, step: Step) -> None:
-        self.step, self.prompts = step, []
+        self.step, self.prompts, self.calls = step, [], []
 
-    def run(self, b: sandbox.Box, prompt: str) -> Turn:
+    def cleanup(self, box: Path) -> int:
+        return 0
+
+    def run(self, b: sandbox.Box, prompt: str, session_id: str | None = None, resume: bool = False) -> Turn:
         t0 = time.monotonic()
         self.prompts.append(prompt)
+        self.calls.append({"session_id": session_id, "resume": resume})
         self.step(b, len(self.prompts) - 1, prompt)
         events = [
             {"type": "assistant", "message": {"content": [{"type": "text", "text": "scripted session"}]}},

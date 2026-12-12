@@ -176,7 +176,7 @@ class DatasetDiff:
                                        pl.lit(reason).alias("reason"))
                               .filter(~((pl.col("expected") == pl.col("actual")).fill_null(False)
                                         | (pl.col("expected").is_null() & pl.col("actual").is_null()))
-                                      if reason == "value" else pl.lit(True)))
+                                      if reason == "value" else pl.col("expected").is_not_null()))
         schema = {"_E": pl.UInt32, "var": pl.String, "expected": pl.String, "actual": pl.String, "reason": pl.String}
         self.cells = pl.concat([pl.DataFrame(schema=schema), *[f.cast(schema) for f in frames]])
 
@@ -190,13 +190,20 @@ class DatasetDiff:
             return pl.DataFrame()
         return self.out.filter(~pl.col("_O").is_in(self.pairs["_O"].implode()))
 
+    def empty_expected(self, column: str) -> bool:
+        """The expected data has no value in this column (owner ruling P4a U6: leaving it out is not an error)."""
+        return bool(self.exp[column].is_null().all())
+
     def summary(self) -> dict[str, Any]:
         out_cols = set(self.out.columns) if self.out is not None else set()
+        absent = sorted(c for c in self.cols if self.out is not None and c not in out_cols)
         return {
             "expected_records": self.exp.height, "output_records": None if self.out is None else self.out.height,
             "paired": self.pairs.height, "key_ties": self.exp.height - _unique_keys(self.exp, self.key).height, "paired_by_fallback": int((self.pairs["_PASS"] == 2).sum()) if self.pairs.height else 0,
             "missing_records": self.missing.height, "extra_records": self.extra.height,
-            "columns_compared": len(self.cols), "columns_missing": sorted(c for c in self.cols if self.out is not None and c not in out_cols),
+            "columns_compared": len(self.cols),
+            "columns_missing": [c for c in absent if not self.empty_expected(c)],
+            "columns_missing_empty": [c for c in absent if self.empty_expected(c)],
             "columns_extra": sorted(c for c in out_cols if not c.startswith("_") and c not in self.exp.columns),
             "cells_differ": int((self.cells["reason"] == "value").sum()),
         }
@@ -291,7 +298,7 @@ def score_cell(cmp: Comparison, cell: dict[str, Any]) -> str:
     if p.height == 0:
         return "record_missing"
     if d.out is None or cell["var"] not in d.out.columns:
-        return "column_missing"
+        return CELL_OK if exp_value is None else "column_missing"
     act = d.out.filter(pl.col("_O") == p["_O"][0])[cell["var"]][0]
     return CELL_OK if act == exp_value else "wrong"
 

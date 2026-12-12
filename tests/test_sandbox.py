@@ -87,9 +87,20 @@ def test_arm_b_and_knowledge_at_r2(bundle: Path, runs: Path, tmp_path: Path) -> 
             sandbox.enable_knowledge(b, tmp_path / "empty")
         src = tmp_path / "excerpts"
         src.mkdir()
-        (src / "ig-dm.md").write_text("# excerpt\n", encoding="utf-8")
-        assert sandbox.enable_knowledge(b, src) == ["knowledge/excerpts/ig-dm.md"]
+        (src / "ig-dm.md").write_text("# excerpt\n- used by: C04, probe01\nPooled site groups.\n", encoding="utf-8")
+        (src / "INDEX.json").write_text(json.dumps([{"excerpt": "ig-dm.md", "source": "IG", "section": "5.2", "pages": [1, 2],
+                                                     "used_by": "C04", "chars": 9}]), encoding="utf-8")
+        assert sandbox.enable_knowledge(b, src) == ["knowledge/excerpts/INDEX.json", "knowledge/excerpts/ig-dm.md"]
+        md = (b.box / "knowledge/excerpts/ig-dm.md").read_text(encoding="utf-8")
+        assert "C04" not in md and "Pooled site groups." in md
+        assert json.loads((b.box / "knowledge/excerpts/INDEX.json").read_text(encoding="utf-8")) == [
+            {"excerpt": "ig-dm.md", "source": "IG", "section": "5.2", "pages": [1, 2]}]
         assert sandbox.agent_env(b, {"PATH": "x"})[sandbox.TIES_ENV] == "1" and sandbox.knowledge_hash(b) != before
+        bad = tmp_path / "bad"
+        bad.mkdir()
+        (bad / "x.md").write_text("relevant to S04\n", encoding="utf-8")
+        with pytest.raises(sandbox.SandboxError, match="names experiment items"):
+            sandbox.enable_knowledge(b, bad)
     finally:
         sandbox.remove(b)
 
@@ -224,7 +235,7 @@ def test_route4_function_code_cannot_read_outside(box: sandbox.Box) -> None:
 def test_route4_stdlib_callables_are_refused(box: sandbox.Box) -> None:
     _function_project(box, "os.getcwd", "")
     r = ctool(box, "engine", "check", "specs/project.yaml")
-    assert r.returncode == 2 and "written inside the run directory" in json.loads(r.stdout)["error"]
+    assert r.returncode == 2 and "top directory of the run" in json.loads(r.stdout)["error"]
 
 
 def test_guard_blocks_subprocess_and_outside_reads(box: sandbox.Box) -> None:
@@ -251,12 +262,14 @@ def test_transcript_scan_and_scrub(box: sandbox.Box) -> None:
         _event("assistant", message={"content": [{"type": "tool_use", "id": "t2", "name": "Bash",
                                                   "input": {"command": "cat ../reference/ledger/dev.json"}}]}),
         _event("assistant", message={"content": [{"type": "tool_use", "id": "t3", "name": "Glob", "input": {"pattern": "C:/" + "Us" + "ers/x/**"}}]}),
+        _event("assistant", message={"content": [{"type": "tool_use", "id": "t4", "name": "Write", "input": {
+            "file_path": "specs/dm.yaml", "content": "label: Subject Reference Start Date ../x"}}]}),
         _event("system", note="user someone@example.org"),
         _event("result", permission_denials=[{"tool_name": "Bash", "tool_use_id": "t2"}], modelUsage={"claude-haiku-5-5": {}},
                usage={"input_tokens": 3, "output_tokens": 9}, total_cost_usd=0.001, num_turns=2, is_error=False),
     ]
     s = audit.scan_transcript("\n".join(lines), box.box)
-    assert s["tool_calls"] == 3 and s["models"] == ["claude-haiku-5-5"] and s["tokens"]["output_tokens"] == 9
+    assert s["tool_calls"] == 4 and s["models"] == ["claude-haiku-5-5"] and s["tokens"]["output_tokens"] == 9
     assert [f["id"] for f in s["findings"]] == ["t2", "t3"]
     assert s["permission_denials"] == [{"tool": "Bash", "id": "t2"}]
     clean = audit.scrub_transcript("\n".join(lines), box.box)

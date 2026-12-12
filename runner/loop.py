@@ -27,7 +27,7 @@ import yaml
 from jsonschema import Draft202012Validator
 
 from eval import diff
-from runner import audit, sandbox, task
+from runner import audit, sandbox, task, trajectory
 from runner.config import RunConfig, unit, variant_paths
 from tools import card as cardtool
 from tools.engine import engine_info
@@ -53,6 +53,17 @@ def default_core(data_dir: Path, report: Path) -> dict[str, Any]:
     from tools import core
 
     return core.validate(data_dir, "sdtmig", "3-4", report)
+
+
+def core_version() -> str | None:
+    """The installed CORE's own version (recorded whether or not a round produced data for it)."""
+    from tools import core
+
+    try:
+        core.check_installed(core.core_dir())
+    except Exception:   # noqa: BLE001 - not installed or wrong version: the record says None and is invalid
+        return None
+    return core.CORE_VERSION
 
 
 def git_info() -> dict[str, Any]:
@@ -132,14 +143,16 @@ def _core_summary(c: dict[str, Any] | None, err: str | None) -> dict[str, Any]:
 
 def _session(turn_text: str, box: Path) -> dict[str, Any]:
     s = audit.scan_transcript(turn_text, box)
-    return {k: s[k] for k in ("tool_calls", "tools", "models", "tokens", "cost_usd", "turns", "is_error", "has_result")} | {
+    return {k: s[k] for k in ("tool_calls", "tools", "models", "tokens", "cost_usd", "turns", "is_error", "has_result",
+                              "ended", "terminal_reason")} | {
         "permission_denials": len(s["permission_denials"]), "findings": len(s["findings"])}
 
 
 # --------------------------------------------------------------------------- the run
 def run(cfg: RunConfig, agent: Any, ref: Path, *, runs_root: Path | None = None, experiments: Path = EXPERIMENTS,
         core_fn: CoreFn = default_core, git_fn: Callable[[], dict[str, Any]] = git_info, allow_test: bool = False,
-        knowledge_source: Path = sandbox.EXCERPTS) -> dict[str, Any]:
+        knowledge_source: Path = sandbox.EXCERPTS, lookup_agent: Any = None,
+        core_version_fn: Callable[[], str | None] = core_version) -> dict[str, Any]:
     if cfg.variant == "test" and not allow_test:
         raise RunnerError("the test variant is sealed until the experiment ends")
     vp = variant_paths(ref, cfg.variant)
@@ -154,6 +167,9 @@ def run(cfg: RunConfig, agent: Any, ref: Path, *, runs_root: Path | None = None,
     judge = b.run_dir / "judge"
     template = REPO / cfg.task_template
     system_prompt = REPO / cfg.agent_prompt if cfg.agent_prompt else None
+    lookup_prompt = REPO / cfg.lookup_prompt if cfg.lookup_prompt else None
+    if (lookup_agent is None) != (lookup_prompt is None):
+        raise RunnerError("a lookup session needs both lookup_prompt in the config and a lookup agent")
     expected_names = {p.stem.lower() for p in vp.expected.glob("*.parquet")}
     max_rounds = min(cfg.max_rounds, 2) if sealed else cfg.max_rounds     # R3 never runs on the sealed test variant
 
@@ -177,6 +193,18 @@ def run(cfg: RunConfig, agent: Any, ref: Path, *, runs_root: Path | None = None,
             knowledge_by_round[f"{ds}:R{r}"] = sandbox.knowledge_hash(b) if b.knowledge else "none"
             rdir = judge / ds / f"R{r}"
             round_sessions = []
+            if r == 2 and lookup_agent is not None:     # knowledge-lookup opens the knowledge round
+                prompt = task.lookup(ds)
+                turn = lookup_agent.run(b, prompt)
+                transcripts.append(turn.transcript)
+                rdir.mkdir(parents=True, exist_ok=True)
+                (rdir / "lookup.jsonl").write_text(audit.scrub_transcript(turn.transcript, b.box), encoding="utf-8")
+                sessions.append({"dataset": ds, "round": r, "session": 0, "role": "lookup", "sha256": sha256(prompt.encode("utf-8"))})
+                round_sessions.append(_session(turn.transcript, b.box) | {"role": "lookup", "wall_s": round(turn.wall_s, 1),
+                                                                         "returncode": turn.returncode,
+                                                                         "notes_written": (b.box / "knowledge" / "notes" / f"{ds}.md").is_file()})
+            sid = str(uuid.uuid4()) if cfg.resume_session else None
+            done: list[str] = []          # this round's mapper transcripts, for per-session usage deltas
             for s, checks in ((1, None), (2, "checks")):
                 if checks:
                     first = check(b, ds, task_ds, rdir / "checks", core_fn)
@@ -186,12 +214,22 @@ def run(cfg: RunConfig, agent: Any, ref: Path, *, runs_root: Path | None = None,
                     checks_arg = None
                 prompt = task.compose(ds, r, max_rounds, knowledge=b.knowledge, checks=checks_arg, previous=previous,
                                       counterexamples=examples if r == 3 else None, template=template)
-                turn = agent.run(b, prompt)
+                turn = agent.run(b, prompt, session_id=sid, resume=sid is not None and s == 2)
                 transcripts.append(turn.transcript)
                 (rdir).mkdir(parents=True, exist_ok=True)
+                st = trajectory.steps(turn.transcript)
+                (rdir / f"session{s}.trajectory.md").write_text(trajectory.markdown(f"{ds} R{r} session {s}", st),
+                                                                  encoding="utf-8", newline="\n")
                 (rdir / f"session{s}.jsonl").write_text(audit.scrub_transcript(turn.transcript, b.box), encoding="utf-8")
-                sessions.append({"dataset": ds, "round": r, "session": s, "sha256": sha256(prompt.encode("utf-8"))})
-                round_sessions.append(_session(turn.transcript, b.box) | {"wall_s": round(turn.wall_s, 1),
+                sessions.append({"dataset": ds, "round": r, "session": s, "role": "mapper", "sha256": sha256(prompt.encode("utf-8"))})
+                before_tok, before_cost, _ = usage_totals(done)
+                done.append(turn.transcript)
+                after_tok, after_cost, _ = usage_totals(done)
+                delta = {"tokens": {k: after_tok[k] - before_tok[k] for k in after_tok},
+                         "cost_usd": round(after_cost - before_cost, 6)}
+                round_sessions.append(_session(turn.transcript, b.box) | delta | {"role": "mapper", "trajectory": trajectory.summary(st),
+                                                                         "resumed": sid is not None and s == 2,
+                                                                         "wall_s": round(turn.wall_s, 1),
                                                                          "returncode": turn.returncode})
             final = check(b, ds, task_ds, rdir / "final", core_fn)
             engines.append(final["engine"])
@@ -215,51 +253,47 @@ def run(cfg: RunConfig, agent: Any, ref: Path, *, runs_root: Path | None = None,
             previous = (final["engine"], final["core"])
         results[ds] = {"accepted": passed, "rounds_used": r}
 
+    removed = [a.cleanup(b.box) for a in (agent, lookup_agent) if a is not None and hasattr(a, "cleanup")]
     fa = audit.function_audit(b.box)
     sa = audit.spec_audit(b.box, engines)
     log = sandbox.tool_log(b)
     joined = "\n".join(transcripts)
     ta = audit.scan_transcript(joined, b.box)
-    tokens = {"input": 0, "output": 0, "cache_creation": 0, "cache_read": 0}
-    cost, models = 0.0, set()
-    for t in transcripts:   # one result event per session; modelUsage is cumulative within a session
-        for e in audit.events(t):
-            if e.get("type") != "result":
-                continue
-            cost += float(e.get("total_cost_usd") or 0)
-            for m, u in (e.get("modelUsage") or {}).items():
-                models.add(m)
-                tokens["input"] += int(u.get("inputTokens") or 0)
-                tokens["output"] += int(u.get("outputTokens") or 0)
-                tokens["cache_creation"] += int(u.get("cacheCreationInputTokens") or 0)
-                tokens["cache_read"] += int(u.get("cacheReadInputTokens") or 0)
+    tokens, cost, models = usage_totals(transcripts)
     core_versions = sorted({r["core"].get("version") for r in rounds if r["core"].get("ran") and r["core"].get("version")})
     pool_seed, injection_seed = seeds(cfg.variant)
+    installed_core = core_version_fn()
+    if installed_core is not None and any(v != installed_core for v in core_versions):
+        installed_core = None   # a round reported another CORE version: invalid
     record = {
         "schema_version": 1, "run_id": run_id, "config": cfg.as_dict(),
         "started_at": started.isoformat(timespec="seconds"),
         "ended_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "wall_s": round(time.monotonic() - t0, 1),
         "git": git_fn(), "models": sorted(models),
         "prompts": {"template_sha256": sha256(template.read_bytes()),
-                    "system_prompt_sha256": sha256(system_prompt.read_bytes()) if system_prompt else None, "sessions": sessions},
-        "engine": engine_info(), "core": {"version": core_versions[0] if len(core_versions) == 1 else None,
-                                          "versions_seen": core_versions},
+                    "system_prompt_sha256": sha256(system_prompt.read_bytes()) if system_prompt else None,
+                    "lookup_prompt_sha256": sha256(lookup_prompt.read_bytes()) if lookup_prompt else None, "sessions": sessions},
+        "engine": engine_info(), "core": {"version": installed_core, "versions_seen": core_versions},
         "data": {"variant": cfg.variant, "arm": cfg.arm, "pool": vp.pool, "pool_seed": pool_seed, "injection_seed": injection_seed,
                  "inputs_manifest_sha256": sha256((vp.inputs / "MANIFEST.json").read_bytes())},
         "knowledge": {"by_round": knowledge_by_round},
         "tokens": tokens, "cost_usd": round(cost, 6),
         "box": {"files_sha256": sha256(json.dumps(b.files, sort_keys=True).encode()),
-                "tools_sha256": sha256(json.dumps(b.tools_sha, sort_keys=True).encode()), "tools_changed": sandbox.changed_tools(b)},
+                "tools_sha256": sha256(json.dumps(b.tools_sha, sort_keys=True).encode()), "tools_changed": sandbox.changed_tools(b),
+                "persisted_sessions_removed": sum(removed)},
         "function_audit": {"function_files": [{k: f[k] for k in ("path", "name", "implementations", "sha256")} for f in fa["function_files"]],
                            "modules": [{k: m[k] for k in ("path", "sha256", "flags")} for m in fa["modules"]],
                            "callables": sa["callables"], "function_tests": sa["function_tests"], "spec_inputs": sa["spec_inputs"],
+                           "intermediate_inputs": sa["intermediate_inputs"],
                            "flagged": {"modules": fa["flagged_modules"], "inputs_outside_inputs_dir": sa["inputs_outside_inputs_dir"],
                                        "unknown_functions_called": sa["unknown_functions_called"]}},
         "tool_log": {"calls": len(log), "by_caller": {c: sum(e["caller"] == c for e in log) for c in ("agent", "runner")},
                      "refused": [e.get("refused") for e in log if e.get("refused")],
                      "guard_blocked": sorted({g for e in log for g in e.get("guard_blocked", [])})},
         "transcript_audit": {"findings": ta["findings"], "permission_denials": ta["permission_denials"]},
-        "rounds": rounds, "result": {"datasets": results},
+        "rounds": rounds, "result": {"datasets": results,
+                                     "sessions_out_of_budget": sum(s.get("ended") == "error_max_budget_usd"
+                                                                   for r in rounds for s in r["sessions"])},
     }
     record["invalid_reasons"] = validate(record)
     record["valid"] = not record["invalid_reasons"]
@@ -272,6 +306,35 @@ def run(cfg: RunConfig, agent: Any, ref: Path, *, runs_root: Path | None = None,
     (exp / "record.json").write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     (exp / "run-location.txt").write_text(f"full artifacts: <runs root>/{b.run_dir.name}\n", encoding="utf-8", newline="\n")
     return record
+
+
+USAGE_KEYS = {"input": "inputTokens", "output": "outputTokens", "cache_creation": "cacheCreationInputTokens",
+              "cache_read": "cacheReadInputTokens"}
+
+
+def usage_totals(transcripts: list[str]) -> tuple[dict[str, int], float, set[str]]:
+    """Sum usage over sessions. A result event reports the whole session so far, and a resumed session
+    reports again from its start (verified P4a U6), so only the increase since the session's last result counts."""
+    tokens = dict.fromkeys(USAGE_KEYS, 0)
+    cost, models = 0.0, set()
+    last: dict[str, dict[str, float]] = {}
+    for t in transcripts:
+        for e in audit.events(t):
+            if e.get("type") != "result":
+                continue
+            sid = e.get("session_id") or f"anon-{len(last)}-{id(e)}"
+            prev = last.get(sid, {})
+            now = {"cost": float(e.get("total_cost_usd") or 0)}
+            for m, u in (e.get("modelUsage") or {}).items():
+                models.add(m)
+                for k, src in USAGE_KEYS.items():
+                    now[f"{m}:{k}"] = now.get(f"{m}:{k}", 0) + int(u.get(src) or 0)
+            cost += now["cost"] - prev.get("cost", 0.0)
+            for key, v in now.items():
+                if key != "cost":
+                    tokens[key.split(":", 1)[1]] += int(v - prev.get(key, 0))
+            last[sid] = now
+    return tokens, cost, models
 
 
 def validate(record: dict[str, Any]) -> list[str]:

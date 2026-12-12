@@ -260,3 +260,16 @@ def test_task_scope_limits_comparison_and_ledger() -> None:
     assert rows["H05"]["attempted"] is False and rows["H05"]["pass"] is None and rows["H07"]["card"] == "not_attempted"
     summary = diff.ledger_summary(list(rows.values()))
     assert (summary["instances"], summary["not_attempted"], summary["pass"]) == (1, 3, 1)
+
+
+def test_missing_column_counts_only_where_expected_has_values() -> None:
+    exp = expected()
+    exp["dm"] = exp["dm"].with_columns(pl.lit(None, dtype=pl.String).alias("ACTARMUD"))
+    out = output()
+    s = diff.compare(out, exp).datasets["dm"].summary()
+    assert s["columns_missing"] == [] and s["columns_missing_empty"] == ["ACTARMUD"]
+    assert diff.compare(out, exp).zero_diff
+    out["dm"] = out["dm"].drop("SEX")
+    cmp = diff.compare(out, exp)
+    assert cmp.datasets["dm"].summary()["columns_missing"] == ["SEX"] and not cmp.zero_diff
+    assert {c["var"] for c in diff.counterexamples(cmp)} == {"SEX"}       # no counterexamples for the empty column

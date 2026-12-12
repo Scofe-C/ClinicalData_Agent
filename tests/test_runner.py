@@ -114,7 +114,8 @@ def runkw(tmp_path: Path) -> dict[str, Any]:
     (ex / "sdtmig-dm.md").write_text("# DM excerpt\n", encoding="utf-8")
     (tmp_path / "runs").mkdir()
     return {"runs_root": tmp_path / "runs", "experiments": tmp_path / "experiments", "core_fn": fake_core,
-            "git_fn": lambda: {"sha": "a" * 40, "dirty": False}, "knowledge_source": ex}
+            "git_fn": lambda: {"sha": "a" * 40, "dirty": False}, "knowledge_source": ex,
+            "core_version_fn": lambda: "1.0.0"}
 
 
 def cfg(**kw: Any) -> config.RunConfig:
@@ -136,7 +137,7 @@ def test_accepted_in_round_one(ref: Path, runkw: dict[str, Any]) -> None:
     assert [i["trap_id"] for i in r1["instances"]] == ["C03"] and r1["instances"][0]["pass"]
     assert rec["core"]["version"] == "1.0.0" and rec["models"] == ["scripted"] and rec["data"]["injection_seed"] == 31101
     assert rec["function_audit"]["spec_inputs"] == [{"spec": "specs/dm.yaml", "input": "ODM", "path": "inputs/odm/snapshot.xml",
-                                                      "from_inputs": True}]
+                                                      "from_inputs": True, "produced_by_spec": None}]
     assert rec["tool_log"]["by_caller"] == {"agent": 0, "runner": 2}
     exp = runkw["experiments"] / rec["run_id"]
     assert sorted(p.name for p in exp.iterdir()) == ["config.yaml", "record.json", "run-location.txt"]
@@ -161,6 +162,27 @@ def test_rounds_advance_and_r3_gets_counterexamples(ref: Path, runkw: dict[str, 
     assert rec["rounds"][2]["counterexamples_given"] == 1
 
 
+def test_knowledge_lookup_opens_round_two(ref: Path, runkw: dict[str, Any]) -> None:
+    make_wrong(ref)
+
+    def lookup_step(b: sandbox.Box, i: int, prompt: str) -> None:
+        assert (b.box / "knowledge" / "excerpts").is_dir()      # the layer is in place before the lookup runs
+        (b.box / "knowledge" / "notes").mkdir(parents=True, exist_ok=True)
+        (b.box / "knowledge" / "notes" / "dm.md").write_text("- topic: quote (source)\n", encoding="utf-8")
+
+    mapper, lookup = ScriptedAgent(step), ScriptedAgent(lookup_step)
+    rec = loop.run(cfg(max_rounds=2, lookup_prompt="agent/prompts/knowledge-lookup.v1.md"), mapper, ref,
+                   lookup_agent=lookup, **runkw)
+    assert rec["valid"], rec["invalid_reasons"]
+    assert lookup.prompts == ["Dataset: DM. Write `knowledge/notes/dm.md` as your instructions describe, then stop.\n"]
+    assert "knowledge/notes/dm.md" in mapper.prompts[2] and "knowledge/notes" not in mapper.prompts[0]
+    r2 = rec["rounds"][1]["sessions"]
+    assert [s["role"] for s in r2] == ["lookup", "mapper", "mapper"] and r2[0]["notes_written"]
+    assert rec["prompts"]["lookup_prompt_sha256"] and [s["role"] for s in rec["prompts"]["sessions"]].count("lookup") == 1
+    with pytest.raises(loop.RunnerError, match="lookup"):
+        loop.run(cfg(lookup_prompt="agent/prompts/knowledge-lookup.v1.md"), mapper, ref, **runkw)
+
+
 def test_test_variant_is_sealed(ref: Path, runkw: dict[str, Any]) -> None:
     with pytest.raises(loop.RunnerError, match="sealed"):
         loop.run(cfg(variant="test"), ScriptedAgent(step), ref, **runkw)
@@ -172,6 +194,28 @@ def test_test_variant_is_sealed(ref: Path, runkw: dict[str, Any]) -> None:
     assert all(r["instances"] == [] and "datasets" not in r["eval"] for r in rec["rounds"])
     run_dirs = [p for p in runkw["runs_root"].iterdir()]
     assert not any((d / "judge" / "dm" / "R1" / "eval").exists() for d in run_dirs)
+
+
+def test_engine_made_intermediates_are_not_flagged(ref: Path, runkw: dict[str, Any]) -> None:
+    def chained(b: sandbox.Box, i: int, prompt: str) -> None:
+        step(b, i, prompt)
+        (b.box / "specs" / "rec.yaml").write_text(SPEC.replace("domain: DM", "domain: XR")
+                                                  .replace("../output/dm.parquet", "../output/rec.parquet"), encoding="utf-8")
+        (b.box / "specs" / "dm.yaml").write_text(SPEC.replace("ODM: ../inputs/odm/snapshot.xml",
+                                                              "ODM: ../inputs/odm/snapshot.xml\n  REC: ../output/rec.parquet"),
+                                                 encoding="utf-8")
+
+    fa = loop.run(cfg(max_rounds=1), ScriptedAgent(chained), ref, **runkw)["function_audit"]
+    assert fa["flagged"]["inputs_outside_inputs_dir"] == []
+    assert [(i["path"], i["produced_by_spec"]) for i in fa["intermediate_inputs"]] == [("output/rec.parquet", "specs/rec.yaml")]
+
+
+def test_core_version_is_recorded_when_no_output_exists(ref: Path, runkw: dict[str, Any]) -> None:
+    rec = loop.run(cfg(max_rounds=1), ScriptedAgent(lambda b, i, p: None), ref, **runkw)   # writes nothing
+    assert rec["valid"], rec["invalid_reasons"]
+    assert rec["core"] == {"version": "1.0.0", "versions_seen": []} and rec["rounds"][0]["engine"]["status"] == "missing"
+    rec = loop.run(cfg(max_rounds=1), ScriptedAgent(step), ref, **(runkw | {"core_version_fn": lambda: None}))
+    assert not rec["valid"] and any(r.startswith("core/version") for r in rec["invalid_reasons"])
 
 
 def test_clean_variant_scores_against_the_pool(ref: Path, runkw: dict[str, Any]) -> None:
@@ -240,7 +284,9 @@ def test_config_errors(doc: dict[str, Any]) -> None:
 
 
 def test_agent_visible_text_is_neutral(tmp_path: Path, ref: Path) -> None:
-    texts = [task.compose("dm", r, 3, knowledge=r > 1, checks=({"status": "succeeded", "issues": []}, None),
+    texts = [(loop.REPO / "agent" / "prompts" / n).read_text(encoding="utf-8")
+             for n in ("sdtm-mapper.v1.md", "knowledge-lookup.v1.md", "task-stage1.v1.md")] + [task.lookup("dm")]
+    texts += [task.compose("dm", r, 3, knowledge=r > 1, checks=({"status": "succeeded", "issues": []}, None),
                           previous=({"status": "failed", "issues": []}, None) if r > 1 else None,
                           counterexamples=[{"dataset": "dm", "key": {"USUBJID": "S1"}, "var": "SEX", "out": "f", "expected": "F"}]
                           if r == 3 else None) for r in (1, 2, 3)]
@@ -259,3 +305,74 @@ def test_agent_visible_text_is_neutral(tmp_path: Path, ref: Path) -> None:
         sandbox.remove(b)
     for t in texts:
         assert not FORBIDDEN.findall(t), FORBIDDEN.findall(t)[:5]
+
+
+# --------------------------------------------------------------------------- harness v2
+def test_resume_session_keeps_one_session_per_round(ref: Path, runkw: dict[str, Any]) -> None:
+    make_wrong(ref)
+    agent = ScriptedAgent(step)
+    rec = loop.run(cfg(max_rounds=2, resume_session=True, task_template="agent/prompts/task-stage1.v2.md"), agent, ref, **runkw)
+    calls = agent.calls
+    assert [c["resume"] for c in calls] == [False, True, False, True]
+    assert calls[0]["session_id"] == calls[1]["session_id"] != calls[2]["session_id"] == calls[3]["session_id"]
+    assert [s["resumed"] for r in rec["rounds"] for s in r["sessions"]] == [False, True, False, True]
+    assert rec["config"]["resume_session"] is True and "ctool schema" in agent.prompts[0]
+    first = sandbox.claude_argv("p", "sonnet", 1.0, None, "abc", resume=False)
+    again = sandbox.claude_argv("p", "sonnet", 1.0, None, "abc", resume=True)
+    assert "--no-session-persistence" not in first + again
+    assert first[first.index("--session-id") + 1] == "abc" and again[again.index("--resume") + 1] == "abc"
+    assert "--no-session-persistence" in sandbox.claude_argv("p", "sonnet", 1.0)
+
+
+def test_trajectory_steps() -> None:
+    from runner import trajectory
+
+    events = [
+        {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "a", "name": "Read", "input": {"file_path": "schemas/yamaa-spec.schema.json"}},
+            {"type": "tool_use", "id": "b", "name": "Bash", "input": {"command": "ctool engine check specs/dm.yaml"}},
+            {"type": "tool_use", "id": "c", "name": "Bash", "input": {"command": "cat x"}},
+            {"type": "tool_use", "id": "d", "name": "Write", "input": {"file_path": "specs/dm.yaml", "content": "SECRET"}}]}},
+        {"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "a", "content": "x" * 100},
+            {"type": "tool_result", "tool_use_id": "b", "content": "bad", "is_error": True},
+            {"type": "tool_result", "tool_use_id": "c", "content": "denied", "is_error": True},
+            {"type": "tool_result", "tool_use_id": "d", "content": "ok"}]}},
+        {"type": "result", "permission_denials": [{"tool_use_id": "c"}]},
+    ]
+    st = trajectory.steps("\n".join(json.dumps(e) for e in events))
+    assert [(s["phase"], s["outcome"]) for s in st] == [("read-schema", "ok"), ("engine", "error"), ("other-shell", "denied"),
+                                                         ("write", "ok")]
+    sm = trajectory.summary(st)
+    assert sm["returned_chars_by_phase"]["read-schema"] == 100 and sm["engine_calls"] == 1
+    md = trajectory.markdown("t", st)
+    assert "SECRET" not in md and "| 2 | engine | Bash |" in md
+
+
+def test_schema_tool_in_the_box(ref: Path, tmp_path: Path) -> None:
+    (tmp_path / "runs").mkdir()
+    b = sandbox.build(ref / "inputs" / "dev", "A", "s1", tmp_path / "runs")
+    try:
+        _, top, _ = sandbox.run_tool(b, "schema", "spec")
+        assert {"domain", "columns", "input", "output"} <= set(top["fields"]) and top["definitions"] > 50
+        _, col, _ = sandbox.run_tool(b, "schema", "spec", "column_class")
+        assert col["definition"] == "column_class" and "fields" in col
+        _, hits, _ = sandbox.run_tool(b, "schema", "spec", "--search", "odm")
+        assert hits["definitions"]
+        code, card_top, _ = sandbox.run_tool(b, "schema", "card")
+        assert code == 0 and "decisions_needed" in card_top["fields"]
+        code, missing, _ = sandbox.run_tool(b, "schema", "spec", "no_such_thing")
+        assert code == 2 and "not found" in missing["error"]
+        assert len(json.dumps(top)) < 20000      # far smaller than the whole schema
+    finally:
+        sandbox.remove(b)
+
+
+def test_usage_counts_a_resumed_session_once() -> None:
+    def result(sid: str, out: int, cost: float) -> str:
+        return json.dumps({"type": "result", "session_id": sid, "total_cost_usd": cost,
+                           "modelUsage": {"m": {"inputTokens": 1, "outputTokens": out, "cacheReadInputTokens": 0,
+                                                "cacheCreationInputTokens": 0}}})
+    # session s: 5 then (resumed) 9 cumulative; session t: 7 on its own
+    tokens, cost, models = loop.usage_totals([result("s", 5, 0.2), result("s", 9, 0.3), result("t", 7, 0.1)])
+    assert tokens["output"] == 9 + 7 and tokens["input"] == 2 and round(cost, 6) == 0.4 and models == {"m"}

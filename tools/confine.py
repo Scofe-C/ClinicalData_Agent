@@ -80,8 +80,10 @@ def check_spec(spec: Path, root: Path) -> list[str]:
                                 module = str(target).rsplit(".", 1)[0]
                                 mf = _module_file(module, root)
                                 if mf is None or not _inside(mf.resolve(), root):
-                                    raise ConfineError(f"{where}: python implementation {target!r} must be a module "
-                                                       "written inside the run directory")
+                                    raise ConfineError(f"{where}: python implementation {target!r} must be a module in the "
+                                                       f"top directory of the run ({module.split('.')[0]}.py next to "
+                                                       "inputs/ and specs/); standard-library and package callables "
+                                                       "are not allowed")
                         continue
                     walk(v, str(k))
             elif isinstance(node, list):

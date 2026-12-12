@@ -29,7 +29,8 @@ def main(argv: list[str] | None = None) -> int:
         if not ref:
             raise loop.RunnerError("REFERENCE_DIR is not set (use uv run --env-file .env)")
         system = loop.REPO / cfg.agent_prompt if cfg.agent_prompt else None
-        record = loop.run(cfg, ClaudeCLIAgent(cfg.model, cfg.budget_usd, system), Path(ref))
+        lookup = ClaudeCLIAgent(cfg.model, cfg.budget_usd, loop.REPO / cfg.lookup_prompt) if cfg.lookup_prompt else None
+        record = loop.run(cfg, ClaudeCLIAgent(cfg.model, cfg.budget_usd, system), Path(ref), lookup_agent=lookup)
     except (config.ConfigError, loop.RunnerError) as exc:
         sys.stdout.write(json.dumps({"error": str(exc)}) + "\n")
         return 2

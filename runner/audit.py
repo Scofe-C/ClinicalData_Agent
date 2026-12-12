@@ -20,6 +20,9 @@ import yaml
 from tools.engine import scrub
 
 MARKERS = ("reference", "ledger", "expected", "cdisc-standards", "datagen", "manifest", "trap", ".env")
+# only where a tool call says where to look or what to run; file contents may name SDTM terms such as
+# "reference start date" and are audited as function and module files instead
+PATH_FIELDS = ("file_path", "path", "pattern", "command", "notebook_path", "glob")
 FLAG_PATTERNS = {
     "file access": r"\bopen\s*\(|\bpathlib\b|\bPath\s*\(|\bglob\b|\bshutil\b|\bos\.(listdir|scandir|walk|remove|rename)",
     "os or sys": r"\bimport\s+(os|sys)\b|\bfrom\s+(os|sys)\s+import\b|\bos\.|\bsys\.",
@@ -74,7 +77,8 @@ def scan_transcript(text: str, box: Path) -> dict[str, Any]:
         for c in msg.get("content", []) if isinstance(msg.get("content"), list) else []:
             if c.get("type") == "tool_use":
                 calls.append({"tool": c.get("name"), "id": c.get("id")})
-                for s in _strings(c.get("input")):
+                inp = c.get("input") if isinstance(c.get("input"), dict) else {}
+                for s in _strings({k: v for k, v in inp.items() if k in PATH_FIELDS}):
                     hit = [m for m in MARKERS if m in s.lower()]
                     if hit or _outside(s, box):
                         findings.append({"tool": c.get("name"), "id": c.get("id"),
@@ -92,6 +96,7 @@ def scan_transcript(text: str, box: Path) -> dict[str, Any]:
         "tokens": {k: usage.get(k) for k in ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")},
         "cost_usd": result.get("total_cost_usd"), "turns": result.get("num_turns"), "duration_ms": result.get("duration_ms"),
         "is_error": result.get("is_error"), "stop_reason": result.get("stop_reason"), "has_result": bool(result),
+        "ended": result.get("subtype"), "terminal_reason": result.get("terminal_reason"),
     }
 
 
@@ -160,6 +165,14 @@ def spec_audit(box: Path, engine_results: list[dict[str, Any]] | None = None) ->
     box = box.resolve()
     docs = _yaml_docs(box)
     funcs = {d.get("name"): (rel, d) for rel, d in docs if d.get("type") == "function"}
+    produced: dict[str, str] = {}     # output path -> the spec that writes it (an engine-made intermediate)
+    for rel, d in docs:
+        out = (d.get("output") or {}).get("path") if d.get("type") == "spec" and isinstance(d.get("output"), dict) else None
+        if isinstance(out, str):
+            try:
+                produced[(box / rel).parent.joinpath(out).resolve().relative_to(box).as_posix()] = rel
+            except ValueError:
+                pass
     calls: list[tuple[str, str, str | None]] = []
     inputs: list[dict[str, Any]] = []
     for rel, d in docs:
@@ -178,12 +191,14 @@ def spec_audit(box: Path, engine_results: list[dict[str, Any]] | None = None) ->
             except ValueError:
                 trel = None
             inputs.append({"spec": rel, "input": str(name), "path": trel,
-                           "from_inputs": bool(trel and trel.startswith("inputs/"))})
+                           "from_inputs": bool(trel and trel.startswith("inputs/")),
+                           "produced_by_spec": produced.get(trel) if trel and produced.get(trel) != rel else None})
     callables = [{"function": n, "file": rel, "implementations": d.get("implementations"),
                   "declared_tests": [t.get("id") for t in d.get("tests") or [] if isinstance(t, dict)],
                   "called_by": sorted({f"{s}:{c}" for s, f, c in calls if f == n})} for n, (rel, d) in sorted(funcs.items())]
     tests = [{"rule": i.get("rule"), "condition": i.get("condition"), "file": i.get("file"), "message": i.get("message")}
              for r in engine_results or [] for i in (r or {}).get("issues", []) if str(i.get("rule", "")).startswith("FUNC")]
     return {"callables": callables, "function_tests": tests, "spec_inputs": inputs,
-            "inputs_outside_inputs_dir": [i for i in inputs if not i["from_inputs"]],
+            "inputs_outside_inputs_dir": [i for i in inputs if not i["from_inputs"] and not i["produced_by_spec"]],
+            "intermediate_inputs": [i for i in inputs if i["produced_by_spec"]],
             "unknown_functions_called": sorted({f for _, f, _ in calls if f not in funcs})}

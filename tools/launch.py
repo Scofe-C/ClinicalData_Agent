@@ -18,7 +18,7 @@ import os
 import sys
 from pathlib import Path
 
-TOOLS = {"profile": "tools.profile", "engine": "tools.engine", "card": "tools.card"}
+TOOLS = {"profile": "tools.profile", "engine": "tools.engine", "card": "tools.card", "schema": "tools.schema"}
 ROOT_ENV = "CLINICAL_AGENT_ROOT"
 LOG_ENV = "CLINICAL_AGENT_LOG"        # set by the wrapper: a file outside the run directory
 CALLER_ENV = "CLINICAL_TOOL_CALLER"   # "runner" when the runner itself calls a tool
@@ -35,6 +35,8 @@ def main(argv: list[str]) -> int:
         return 2
     root = Path(root_s).resolve()
     sys.dont_write_bytecode = True   # no .pyc writes into the read-only tool home (or the run directory)
+    for stream in (sys.stdout, sys.stderr):   # one encoding on every platform (Windows defaults to the ANSI code page)
+        stream.reconfigure(encoding="utf-8")
     sys.path[:] = [str(home)] + [p for p in sys.path if p and Path(p).resolve() != root] + [str(root)]
     os.chdir(root)
     from tools import confine
