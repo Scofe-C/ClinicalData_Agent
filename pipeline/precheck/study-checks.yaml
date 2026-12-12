@@ -1,0 +1,17 @@
+# Study edit-check specification (data management), read by tools.precheck. DRAFT (2026-12-12).
+# Written from the CRF (questions and annotations in inputs/<variant>/crf/annotated.md), the way a data manager
+# specifies cross-form checks before programming starts. The generic checks (codelists, dates, ranges, duplicates)
+# live in tools/precheck.py and need no study entry.
+# Caveat: written by the project owner's assistant, who knows the trap catalog; a recall measured with these checks is
+# an upper bound for "a team with a standard edit-check library".
+version: 0
+status: draft
+same_value:          # two items that record the same fact must agree (per subject)
+  - {id: XF01, items: [IT.DM.SEX, IT.ELIG.SEX], message: Sex on the demographics form differs from sex at eligibility}
+first_of:            # an item must equal the earliest value of another item (per subject)
+  - {id: XF02, item: IT.DM.FSTDOSDTC, earliest_of: IT.EX.EXSTDTC, message: First dose date on DM differs from the earliest exposure start date}
+event_date:          # dates recorded on a form must equal the visit date of the same study event
+  - {id: XF03, item: IT.VS.VSDTC, visit_date: IT.VISIT.SVSTDTC, message: Measurement date differs from the visit date}
+implies:             # a value on one form requires a record on another
+  - {id: XF04, when: {item: IT.AE.AEOUT, equals: FATAL}, requires_any: [{item: IT.DM.DTHDTC}, {item: IT.DS.DSDECOD, equals: DEATH}],
+     message: Fatal adverse event outcome without a death date or a death disposition}

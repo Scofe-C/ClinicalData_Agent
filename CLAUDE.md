@@ -136,6 +136,8 @@ uv run python -m tools.adam_checks validate <adam_dir> --sdtm <sdtm_dir> --out <
 uv run --env-file .env python -m eval.reasons --backfill experiments/<run_id>   # difference-reason register (also written per round by the runner)
 uv run python -m tools.define_check <define.xml> <data_dir> --out <report>   # define-vs-data consistency (runs with define: true)
 uv run python -m tools.engine submission <project.yaml> [--section adam]   # compose define.xml + transport files
+uv run python -m tools.precheck <snapshot.xml> --out listing.parquet [--md listing.md]   # fixed data review before any agent (no AI)
+uv run --env-file .env python -m eval.precheck_recall --variant dev   # judge: pre-check recall on the trap ledger (counts only)
 uv run --env-file .env python -m runner --config experiments/<cfg>.yaml   # repair loop R1-R3 + run record (test refused)
 uv run python -m eval.metrics experiments/*/record.json [--out rows.parquet]   # pre-registered metrics (agent/metrics/v1.yaml)
 uv run python -m tools.parity collect|compare ...                          # Windows/Linux parity (ADR 0002)
