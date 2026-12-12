@@ -1,0 +1,15 @@
+# First stage-1 run on the trap variant (dev): every domain, as the pre-registered pilot allocation would run on test
+# (sonnet, arm A, harness v2, R2 split knowledge/retry by seed, budget per session as pre-registered).
+name: stage1-dev-all-sonnet
+variant: dev
+arm: A
+datasets: [dm, ae, ex, ds, sv, vs]
+model: sonnet
+agent_prompt: agent/prompts/sdtm-mapper.v1.md
+lookup_prompt: agent/prompts/knowledge-lookup.v1.md
+max_rounds: 3
+budget_usd: 1.0
+task_template: agent/prompts/task-stage1.v2.md
+resume_session: true
+knowledge_control: true
+seed: 1
