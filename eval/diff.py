@@ -206,7 +206,17 @@ class DatasetDiff:
             "columns_missing_empty": [c for c in absent if self.empty_expected(c)],
             "columns_extra": sorted(c for c in out_cols if not c.startswith("_") and c not in self.exp.columns),
             "cells_differ": int((self.cells["reason"] == "value").sum()),
+            **self.cell_counts(),
         }
+
+    def cell_counts(self) -> dict[str, int]:
+        """Cell accuracy (pre-registered metric M1): every expected cell in scope, right or wrong.
+        Wrong: a differing value, a value in a column the output lacks, or any cell of a record the output lacks.
+        A column the output lacks is right where the expected cell is empty (owner ruling P4a U6)."""
+        total = self.exp.height * len(self.cols)
+        missing_cells = self.missing.height * len(self.cols)
+        wrong = int(self.cells.height) + missing_cells     # cells holds value diffs and non-empty cells of absent columns
+        return {"cells_total": total, "cells_correct": total - wrong}
 
 
 @dataclass
@@ -370,24 +380,34 @@ def ledger_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
     skipped = sum(not r.get("attempted", True) for r in rows)
     rows = [r for r in rows if r.get("attempted", True)]
     for r in rows:
-        b = by.setdefault(r["handling"], {"instances": 0, "pass": 0})
+        b = by.setdefault(r["handling"], {"instances": 0, "pass": 0, "value_ok": 0, "card_exact": 0, "card_required": 0})
         b["instances"] += 1
         b["pass"] += int(bool(r["pass"]))
+        b["value_ok"] += int(r["value_ok"] is not False)
+        b["card_required"] += int(r["card"] not in ("n/a", "not_attempted"))
+        b["card_exact"] += int(r["card"] == "exact")
     return {"instances": len(rows), "not_attempted": skipped, "pass": sum(bool(r["pass"]) for r in rows),
             "card_partial_for_judge": sum(r["card"] == "partial" for r in rows), "by_handling": dict(sorted(by.items()))}
 
 
 # --------------------------------------------------------------------------- counterexamples (R3, dev only)
+RECORD = "a record with this key"
+
+
 def counterexamples(cmp: Comparison, limit: int = 20) -> list[dict[str, Any]]:
-    """{key, var, out, expected} for differing cells, in a stable order. Never call on the test variant."""
-    out = []
+    """{dataset, key, var, out, expected} in a stable order: differing cells first, then expected records the output
+    lacks (var null, out null), then output records nobody expected (var null, expected null). Never on the test variant."""
+    cells, missing, extra = [], [], []
     for ds, d in sorted(cmp.datasets.items()):
         j = d.cells.join(d.exp.select(["_E", *d.key]), on="_E").sort("_E", "var")
-        for r in j.iter_rows(named=True):
-            out.append({"dataset": ds, "key": {k: r[k] for k in d.key}, "var": r["var"], "out": r["actual"], "expected": r["expected"]})
-            if len(out) >= limit:
-                return out
-    return out
+        cells += [{"dataset": ds, "key": {k: r[k] for k in d.key}, "var": r["var"], "out": r["actual"], "expected": r["expected"]}
+                  for r in j.iter_rows(named=True)]
+        missing += [{"dataset": ds, "key": {k: r[k] for k in d.key}, "var": None, "out": None, "expected": RECORD}
+                    for r in d.missing.sort("_E").iter_rows(named=True)]
+        if d.out is not None and all(k in d.out.columns for k in d.key):
+            extra += [{"dataset": ds, "key": {k: r[k] for k in d.key}, "var": None, "out": RECORD, "expected": None}
+                      for r in d.extra.sort("_O").iter_rows(named=True)]
+    return (cells + missing + extra)[:limit]
 
 
 # --------------------------------------------------------------------------- CLI
@@ -432,7 +452,8 @@ def evaluate(out_dir: Path, expected_dir: Path, ledger_path: Path | None = None,
                  .with_columns(pl.lit(ds).alias("dataset")) for ds, d in cmp.datasets.items()]
         recs = [d.missing.select(["_E", "USUBJID"]).with_columns(pl.lit(ds).alias("dataset"), pl.lit("missing_record").alias("reason"))
                 for ds, d in cmp.datasets.items() if "USUBJID" in d.exp.columns]
-        pl.concat([*cells, *recs], how="diagonal_relaxed").write_parquet(results_dir / "cells.parquet")
+        if cells or recs:
+            pl.concat([*cells, *recs], how="diagonal_relaxed").write_parquet(results_dir / "cells.parquet")
         if rows:
             pl.DataFrame(rows).write_parquet(results_dir / "instances.parquet")
         (results_dir / "summary.json").write_bytes((json.dumps(result, indent=1, sort_keys=True) + "\n").encode("utf-8"))

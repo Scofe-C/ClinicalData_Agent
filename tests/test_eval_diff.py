@@ -273,3 +273,23 @@ def test_missing_column_counts_only_where_expected_has_values() -> None:
     cmp = diff.compare(out, exp)
     assert cmp.datasets["dm"].summary()["columns_missing"] == ["SEX"] and not cmp.zero_diff
     assert {c["var"] for c in diff.counterexamples(cmp)} == {"SEX"}       # no counterexamples for the empty column
+
+
+def test_cell_counts_for_accuracy() -> None:
+    s = diff.compare(output(), expected()).datasets["ae"].summary()
+    assert s["cells_total"] == 3 * 7 and s["cells_correct"] == s["cells_total"]   # 3 records x 7 compared columns
+    out = output()
+    out["ae"] = out["ae"].filter(pl.col("AETERM") != "HEADACHE").with_columns(pl.lit("X").alias("AESEV")).drop("AEENDTC")
+    s = diff.compare(out, expected()).datasets["ae"].summary()
+    # 1 missing record (7 cells) + AESEV wrong on 2 paired records + AEENDTC absent: 1 non-empty value on a paired record
+    assert s["cells_correct"] == 21 - 7 - 2 - 1
+
+
+def test_counterexamples_cover_missing_and_extra_records() -> None:
+    out = output()
+    out["ae"] = pl.concat([out["ae"].filter(pl.col("AETERM") != "HEADACHE"),
+                           out["ae"].head(1).with_columns(pl.lit(S3).alias("USUBJID"), pl.lit(9.0).alias("AESEQ"))])
+    ce = [c for c in diff.counterexamples(diff.compare(out, expected())) if c["dataset"] == "ae"]
+    kinds = [(c["var"], c["out"], c["expected"]) for c in ce]
+    assert (None, None, diff.RECORD) in kinds and (None, diff.RECORD, None) in kinds
+    assert ce[-1]["key"]["USUBJID"] == S3

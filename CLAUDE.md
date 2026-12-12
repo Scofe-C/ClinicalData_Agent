@@ -127,6 +127,7 @@ uv run --env-file .env python -m datagen.inject_traps --check                   
 uv run --env-file .env python -m eval.diff <out> <expected> [--ledger L] [--cards DIR] [--out DIR]   # judge: cells + ledger + cards; test refused
 uv run --env-file .env python -m eval.diff --selfcheck dev                # expected/ledger consistency, counts only
 uv run --env-file .env python -m runner --config experiments/<cfg>.yaml   # repair loop R1-R3 + run record (test refused)
+uv run python -m eval.metrics experiments/*/record.json [--out rows.parquet]   # pre-registered metrics (agent/metrics/v1.yaml)
 uv run python -m tools.parity collect|compare ...                          # Windows/Linux parity (ADR 0002)
 uv run pytest
 ```
@@ -143,4 +144,5 @@ uv run pytest
 - Trap catalog: `docs/experiment/trap-catalog.md`
 - Stage-1 inputs (ODM, CRF/aCRF, design tables) and what agents may see: `docs/experiment/odm-design.md`, ADR 0006.
 - Trap instances, variants (`inputs/{clean,dev,test}/`), ledger and the sealed test pre-registration: `docs/experiment/trap-instance-plan.md`, `docs/experiment/test-ledger.lock`, ADR 0007.
+- Evaluation framework (sandbox isolation, repair loop rules, eval scope, run record, harness v2) and the pre-registered metrics: ADR 0008, `agent/metrics/v1.yaml` (frozen in `test-ledger.lock`).
 - Target standards: SDTMIG v3.4, ADaMIG v1.3. Reference source (pharmaverse, CDISC pilot) declares SDTMIG 3.1.2 / ADaM 2.1; gaps and owner-approved adaptations: `docs/experiment/reference-gap-report.md`, ADR 0005.

@@ -128,7 +128,7 @@ def test_accepted_in_round_one(ref: Path, runkw: dict[str, Any]) -> None:
     agent = ScriptedAgent(step)
     rec = loop.run(cfg(), agent, ref, **runkw)
     assert rec["valid"], rec["invalid_reasons"]
-    assert rec["result"]["datasets"]["dm"] == {"accepted": True, "rounds_used": 1}
+    assert rec["result"]["datasets"]["dm"] == {"accepted": True, "rounds_used": 1, "r2_condition": "knowledge"}
     assert len(agent.prompts) == 2
     assert "## Checks on your current spec" not in agent.prompts[0] and "## Checks on your current spec" in agent.prompts[1]
     assert "- Engine: succeeded." in agent.prompts[1]
@@ -150,7 +150,8 @@ def test_rounds_advance_and_r3_gets_counterexamples(ref: Path, runkw: dict[str, 
     agent = ScriptedAgent(step)
     rec = loop.run(cfg(), agent, ref, **runkw)
     assert rec["valid"], rec["invalid_reasons"]
-    assert rec["result"]["datasets"]["dm"] == {"accepted": False, "rounds_used": 3} and len(agent.prompts) == 6
+    assert rec["result"]["datasets"]["dm"] == {"accepted": False, "rounds_used": 3, "r2_condition": "knowledge"}
+    assert len(agent.prompts) == 6
     k = rec["knowledge"]["by_round"]
     assert k["dm:R1"] == "none" and k["dm:R2"] != "none" and k["dm:R3"] == k["dm:R2"]
     r2_first, r3_first = agent.prompts[2], agent.prompts[4]
@@ -191,7 +192,10 @@ def test_test_variant_is_sealed(ref: Path, runkw: dict[str, Any]) -> None:
     rec = loop.run(cfg(variant="test"), agent, ref, allow_test=True, **runkw)     # P6 only
     assert rec["result"]["datasets"]["dm"]["rounds_used"] == 2 and len(agent.prompts) == 4
     assert not any("differs from the expected output" in p for p in agent.prompts)
-    assert all(r["instances"] == [] and "datasets" not in r["eval"] for r in rec["rounds"])
+    assert all(r["instances"] == [] for r in rec["rounds"])
+    for r in rec["rounds"]:      # counts only: numbers, no column names
+        assert all(isinstance(v, int) or v is None for s in r["eval"]["datasets"].values() for v in s.values())
+        assert r["eval"]["datasets"]["dm"]["cells_total"] == 10
     run_dirs = [p for p in runkw["runs_root"].iterdir()]
     assert not any((d / "judge" / "dm" / "R1" / "eval").exists() for d in run_dirs)
 
@@ -376,3 +380,64 @@ def test_usage_counts_a_resumed_session_once() -> None:
     # session s: 5 then (resumed) 9 cumulative; session t: 7 on its own
     tokens, cost, models = loop.usage_totals([result("s", 5, 0.2), result("s", 9, 0.3), result("t", 7, 0.1)])
     assert tokens["output"] == 9 + 7 and tokens["input"] == 2 and round(cost, 6) == 0.4 and models == {"m"}
+
+
+
+# --------------------------------------------------------------------------- knowledge control (P4a U7)
+def test_r2_conditions_are_seeded_and_balanced() -> None:
+    c = cfg(datasets=["dm", "ae", "ex", "ds", "sv", "vs"], knowledge_control=True, seed=7)
+    a, b = loop.r2_conditions(c), loop.r2_conditions(c)
+    assert a == b and sorted(a.values()).count("knowledge") == 3
+    assert loop.r2_conditions(cfg(datasets=["dm", "ae"])) == {"dm": "knowledge", "ae": "knowledge"}
+
+
+def test_knowledge_never_reaches_a_later_task_r1_and_retry_gets_none(ref: Path, runkw: dict[str, Any]) -> None:
+    make_wrong(ref)
+    seen: list[tuple[str, bool]] = []
+
+    def watch(b: sandbox.Box, i: int, prompt: str) -> None:
+        task_line = prompt.splitlines()[0]
+        seen.append((task_line + " | " + prompt.splitlines()[2][:8], (b.box / "knowledge").exists()))
+        step(b, i, prompt)
+
+    c = cfg(datasets=["dm", "ae"], max_rounds=2, knowledge_control=True, seed=1)
+    cond = loop.r2_conditions(c)
+    agent = ScriptedAgent(watch)
+    rec = loop.run(c, agent, ref, **runkw)
+    assert rec["valid"], rec["invalid_reasons"]
+    for prompt, (label, has_knowledge) in zip(agent.prompts, seen):
+        ds = "dm" if "Task: DM" in prompt else "ae"
+        r2 = "Round 2 of" in prompt
+        assert has_knowledge == (r2 and cond[ds] == "knowledge"), (label, cond)
+        assert ("knowledge/excerpts/" in prompt) == has_knowledge
+    assert {d: v["r2_condition"] for d, v in rec["result"]["datasets"].items()} == cond
+
+
+def test_metrics_from_records(ref: Path, runkw: dict[str, Any]) -> None:
+    from eval import metrics
+
+    recs = [loop.run(cfg(arm=arm, max_rounds=1), ScriptedAgent(step), ref, **runkw) for arm in ("A", "B")]
+    rows = [r for rec in recs for r in metrics.rows(rec)]
+    assert [(r["arm"], r["round"], r["m1_cell_accuracy"], r["m2_trap_pass"], r["m3_ask_card"], r["m5_accepted"]) for r in rows] == [
+        ("A", 1, 1.0, 1.0, 1.0, True), ("B", 1, 1.0, 1.0, 1.0, True)]
+    s = metrics.summarize(pl.DataFrame(rows))
+    assert s["arm_b_minus_a_m1_r1"]["mean"] == 0.0 and s["by_model_arm_r1"]["scripted|A"]["m1_cell_accuracy"]["n"] == 1
+    make_wrong(ref)
+    rec = loop.run(cfg(max_rounds=2), ScriptedAgent(step), ref, **runkw)
+    rr = metrics.rows(rec)
+    assert [r["m1_cell_accuracy"] for r in rr] == [0.9, 0.9] and rr[0]["m2_trap_pass"] == 0.0
+    s = metrics.summarize(pl.DataFrame(rr))
+    assert s["r2_gain_m1"]["knowledge"]["mean"] == 0.0
+
+
+def test_metrics_registration_is_frozen_with_the_test_ledger() -> None:
+    import yaml as _yaml
+
+    from datagen import inject_traps
+
+    m = _yaml.safe_load((loop.REPO / "agent" / "metrics" / "v1.yaml").read_text(encoding="utf-8"))
+    assert {"design", "primary_metrics", "comparisons", "integrity"} <= set(m) and m["status"].startswith("exploratory")
+    assert set(m["primary_metrics"]) == {"M1_cell_accuracy", "M2_trap_pass", "M3_ask_logged", "M4_flag_logged", "M5_acceptance"}
+    assert "agent/metrics/v1.yaml" in inject_traps.LOCK_SOURCES
+    if inject_traps.LOCK.is_file():     # docs/ is not in the Linux image
+        assert "source agent/metrics/v1.yaml: " in inject_traps.LOCK.read_text(encoding="utf-8")

@@ -8,6 +8,7 @@
 !eval/
 !runner/
 !agent/prompts/
+!agent/metrics/
 !datagen/
 !pipeline/decisions/
 

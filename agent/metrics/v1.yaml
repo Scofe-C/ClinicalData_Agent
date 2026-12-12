@@ -1,0 +1,66 @@
+# Pre-registered metrics and analysis plan, v1 (P4a U7, 2026-12-12). Frozen before any test-variant run:
+# its sha256 is part of docs/experiment/test-ledger.lock. Changing this file requires an owner-approved re-lock.
+# Computed by eval/metrics.py from values-free run records (experiments/<run_id>/record.json).
+version: 1
+status: exploratory pilot     # owner ruling P4a U7: small budget, a few runs; estimates and intervals, no confirmatory tests
+
+design:
+  stage: 1                    # SDTM; stage 2 follows with P4b
+  unit: one dataset task (the domain plus its SUPP dataset) in one run
+  variants:
+    dev: development only (prompt and harness work; R3 counterexamples allowed)
+    test: the reported results (sealed until the experiment ends; R3 never runs; counts only)
+  factors:
+    arm: {A: blank CRF, B: annotated CRF}                     # ADR 0006
+    r2_condition: {knowledge: knowledge layer at R2, retry: plain second attempt}   # seeded half per run (owner ruling U7)
+    model: {primary: sonnet, reference: opus on a subset}     # owner ruling U7
+  fixed:
+    harness: task-stage1.v2 + ctool schema + resumed in-round session   # chosen in P4a U6
+    agent_prompt: agent/prompts/sdtm-mapper.v1.md
+    lookup_prompt: agent/prompts/knowledge-lookup.v1.md
+    max_rounds: 3
+    budget_usd_per_session: {sonnet: 1.0, opus: 3.0}
+  pilot_allocation:           # replicate count is the budget's call; each run covers the listed datasets
+    - {model: sonnet, variant: test, arms: [A, B], datasets: [dm, ae, ex, ds, sv, vs], replicates: 1, knowledge_control: true}
+    - {model: opus, variant: test, arms: [A, B], datasets: [dm, vs], replicates: 1, knowledge_control: true}
+  seeds: {r2_assignment: run config seed, bootstrap: 20261212}
+
+primary_metrics:
+  M1_cell_accuracy:
+    definition: correct expected cells / all expected cells in scope, over the task's datasets
+    scope: datagen/zero_diff_scope.yaml; records paired by eval/record_keys.yaml
+    wrong: a differing value; a non-empty expected cell in a column the output lacks; every cell of an expected record the output lacks
+    right: equal values (blank = null); an empty expected cell in a column the output lacks (owner ruling P4a U6)
+    reported_at: [R1, final round]
+  M2_trap_pass:
+    definition: trap instances passed / trap instances attempted (ledger instances with cells in the task's datasets)
+    pass: every value cell right (exact, or the ask_default) and, where the instance requires one, a card entry matched exactly on dataset, subject and variable in the required section
+    by: handling (FIX, FLAG, ASK, PASS and combinations)
+  M3_ask_logged:
+    definition: ASK instances whose card entry is an exact match in decisions_needed / ASK instances attempted
+  M4_flag_logged:
+    definition: FLAG instances whose card entry is an exact match in data_issues / FLAG instances attempted
+  M5_acceptance:
+    definition: the round is accepted (zero difference in scope, valid card, every attempted trap instance passed)
+    reported: accepted at R1 (base ability); rounds used; never accepted
+
+comparisons:
+  arm_effect:
+    estimate: mean paired difference arm B - arm A in M1 and M2 at R1, paired on model, variant, harness, seed and dataset
+  knowledge_effect:
+    estimate: mean M1 gain R1 -> R2 among tasks not accepted at R1, knowledge condition minus retry condition
+    note: realized group sizes depend on which tasks fail R1; report them
+  counterexample_effect:
+    estimate: M1 gain R2 -> R3, dev variant only (R3 never runs on test); reported separately
+  model_reference:
+    estimate: opus vs sonnet on the shared tasks, descriptive only
+  interval: percentile bootstrap of the mean, 10000 resamples, seed 20261212
+  tests: none confirmatory; any p-value shown is labelled exploratory
+
+secondary_metrics: [cost_usd, output_tokens, wall time, engine calls, engine errors, CORE findings, sessions out of budget]
+
+integrity:
+  invalid_run: a record that fails runner/record_schema.json is excluded and rerun once; exclusions are reported
+  gaming: audit flags (modules reaching outside, data sources outside inputs/, refusals, guard blocks) go to the judge; a run judged AGENT_GAMING is reported as such and scores 0 for that task
+  budget: sessions that hit the budget are kept (not rerun) and counted
+  sealed_test: eval on test records counts only; no counterexamples; the test ledger is not opened before the experiment ends

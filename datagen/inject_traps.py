@@ -396,7 +396,8 @@ def natural_instances(pool: dict[str, pl.DataFrame]) -> dict[str, Any]:
 
 LOCK = Path(__file__).resolve().parent.parent / "docs" / "experiment" / "test-ledger.lock"
 LOCK_SOURCES = ("datagen/inject_traps.py", "datagen/reference_derive.py", "datagen/build_odm.py", "datagen/build_inputs.py",
-                "datagen/render_crf.py", "datagen/adapt_reference.py", "datagen/odm_design.yaml", "datagen/trap_plan.yaml")
+                "datagen/render_crf.py", "datagen/adapt_reference.py", "datagen/odm_design.yaml", "datagen/trap_plan.yaml",
+                "agent/metrics/v1.yaml")   # pre-registered metrics frozen with the test ledger (owner ruling P4a U7)
 
 
 def lock_text(summary: dict[str, Any]) -> str:

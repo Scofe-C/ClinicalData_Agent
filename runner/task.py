@@ -61,7 +61,8 @@ def compose(dataset: str, round_no: int, max_rounds: int, *, knowledge: bool, ch
                   *engine_lines(previous[0]), *core_lines(previous[1])]
     if counterexamples:
         parts += ["", "## Records where your output differs from the expected output",
-                  "Each item: the record key, the variable, your value, the expected value.", "```json",
+                  "Each item: the record key, the variable, your value, the expected value. "
+                  "With variable null, a whole record is missing from your output or is not expected.", "```json",
                   json.dumps(counterexamples, indent=1, ensure_ascii=False), "```"]
     if checks is not None:
         parts += ["", "## Checks on your current spec", *engine_lines(checks[0]), *core_lines(checks[1]),

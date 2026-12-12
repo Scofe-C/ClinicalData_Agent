@@ -15,6 +15,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import random
 import shutil
 import subprocess
 import time
@@ -86,6 +87,17 @@ def seeds(variant: str) -> tuple[int, int | None]:
 
 
 # --------------------------------------------------------------------------- one authoritative check
+def r2_conditions(cfg: RunConfig) -> dict[str, str]:
+    """Which tasks get the knowledge layer at R2 (owner ruling P4a U7). Assigned before any round, from the seed:
+    with knowledge_control, a shuffled half (rounded up) gets 'knowledge' and the rest a plain 'retry'."""
+    if not cfg.knowledge_control:
+        return dict.fromkeys(cfg.datasets, "knowledge")
+    order = sorted(cfg.datasets)
+    random.Random(cfg.seed).shuffle(order)
+    half = (len(order) + 1) // 2
+    return {ds: ("knowledge" if i < half else "retry") for i, ds in enumerate(order)}
+
+
 def check(b: sandbox.Box, dataset: str, datasets: list[str], where: Path, core_fn: CoreFn) -> dict[str, Any]:
     """Run the agent's spec (or project) as the runner, snapshot the task's outputs, run CORE on them."""
     where.mkdir(parents=True, exist_ok=True)
@@ -176,13 +188,15 @@ def run(cfg: RunConfig, agent: Any, ref: Path, *, runs_root: Path | None = None,
     sessions, rounds, transcripts, engines = [], [], [], []
     knowledge_by_round: dict[str, str] = {}
     results: dict[str, Any] = {}
+    conditions = r2_conditions(cfg)
     for ds in cfg.datasets:
+        sandbox.disable_knowledge(b)          # every task starts without the knowledge layer
         task_ds = unit(ds, expected_names)
         previous: tuple[dict | None, dict | None] | None = None
         examples: list[dict[str, Any]] | None = None
         passed = False
         for r in range(1, max_rounds + 1):
-            if r == 2 and not b.knowledge:
+            if r == 2 and conditions[ds] == "knowledge" and not b.knowledge:
                 sandbox.enable_knowledge(b, knowledge_source)
             if r == 3:
                 if sealed:
@@ -193,7 +207,7 @@ def run(cfg: RunConfig, agent: Any, ref: Path, *, runs_root: Path | None = None,
             knowledge_by_round[f"{ds}:R{r}"] = sandbox.knowledge_hash(b) if b.knowledge else "none"
             rdir = judge / ds / f"R{r}"
             round_sessions = []
-            if r == 2 and lookup_agent is not None:     # knowledge-lookup opens the knowledge round
+            if r == 2 and lookup_agent is not None and conditions[ds] == "knowledge":   # lookup opens the knowledge round
                 prompt = task.lookup(ds)
                 turn = lookup_agent.run(b, prompt)
                 transcripts.append(turn.transcript)
@@ -235,8 +249,10 @@ def run(cfg: RunConfig, agent: Any, ref: Path, *, runs_root: Path | None = None,
             engines.append(final["engine"])
             ev = diff.evaluate(final["output"], vp.expected, vp.ledger, final["cards"],
                                None if sealed else rdir / "eval", allow_test=sealed, datasets=task_ds)
-            if sealed:   # counts only, as the eval CLI prints them
-                ev = {k: ev[k] for k in ("task", "sealed", "zero_diff", "ledger") if k in ev}
+            if sealed:   # counts only: no instance list, no column names
+                ev = {k: ev[k] for k in ("task", "sealed", "zero_diff", "ledger") if k in ev} | {
+                    "datasets": {d: {k: v for k, v in s.items() if isinstance(v, int) and not isinstance(v, bool) or v is None}
+                                 for d, s in ev["datasets"].items()}}
             cards = {d: card_status(final["cards"], d) for d in [ds]}
             led = ev.get("ledger")
             ledger_ok = led is None or led["pass"] == led["instances"]
@@ -251,7 +267,7 @@ def run(cfg: RunConfig, agent: Any, ref: Path, *, runs_root: Path | None = None,
             if passed:
                 break
             previous = (final["engine"], final["core"])
-        results[ds] = {"accepted": passed, "rounds_used": r}
+        results[ds] = {"accepted": passed, "rounds_used": r, "r2_condition": conditions[ds]}
 
     removed = [a.cleanup(b.box) for a in (agent, lookup_agent) if a is not None and hasattr(a, "cleanup")]
     fa = audit.function_audit(b.box)

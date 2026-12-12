@@ -209,6 +209,15 @@ def enable_knowledge(b: Box, source: Path = EXCERPTS) -> list[str]:
     return [Path(c).relative_to(b.box).as_posix() for c in copied]
 
 
+def disable_knowledge(b: Box) -> None:
+    """Take the knowledge layer (excerpts and lookup notes) out again, so the next task's R1 starts without it."""
+    k = b.box / "knowledge"
+    if k.exists():
+        shutil.rmtree(k)
+    b.files = [f for f in b.files if not f["path"].startswith("knowledge/")]
+    b.knowledge = False
+
+
 def knowledge_hash(b: Box) -> str:
     """What the agent could consult besides the data: rulings, rules, schemas, knowledge layer."""
     parts = sorted(f["path"] + ":" + f["sha256"] for f in b.files if not f["path"].startswith("inputs/"))

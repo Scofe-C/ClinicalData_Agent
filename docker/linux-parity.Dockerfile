@@ -30,6 +30,7 @@ COPY tests/ tests/
 COPY eval/ eval/
 COPY runner/ runner/
 COPY agent/prompts/ agent/prompts/
+COPY agent/metrics/ agent/metrics/
 COPY datagen/ datagen/
 COPY pipeline/decisions/ pipeline/decisions/
 
