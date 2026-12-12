@@ -18,3 +18,4 @@ datasets:
   suppdm: {key: [USUBJID, QNAM]}
   suppae: {key: [USUBJID, IDVARVAL, QNAM]}
   suppds: {key: [USUBJID, IDVARVAL, QNAM]}
+  adsl:   {key: [USUBJID]}

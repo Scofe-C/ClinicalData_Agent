@@ -56,6 +56,13 @@ def default_core(data_dir: Path, report: Path) -> dict[str, Any]:
     return core.validate(data_dir, "sdtmig", "3-4", report)
 
 
+def adam_conformance(sdtm_dir: Path) -> CoreFn:
+    """Stage 2: the ADaM conformance subset (CORE has no ADaMIG rules, K39), with the run's SDTM for DM checks."""
+    from tools import adam_checks
+
+    return lambda data_dir, report: adam_checks.validate(data_dir, report, sdtm_dir)
+
+
 def core_version() -> str | None:
     """The installed CORE's own version (recorded whether or not a round produced data for it)."""
     from tools import core
@@ -165,10 +172,10 @@ def _session(turn_text: str, box: Path) -> dict[str, Any]:
 def run(cfg: RunConfig, agent: Any, ref: Path, *, runs_root: Path | None = None, experiments: Path = EXPERIMENTS,
         core_fn: CoreFn = default_core, git_fn: Callable[[], dict[str, Any]] = git_info, allow_test: bool = False,
         knowledge_source: Path = sandbox.EXCERPTS, lookup_agent: Any = None,
-        core_version_fn: Callable[[], str | None] = core_version) -> dict[str, Any]:
+        core_version_fn: Callable[[], str | None] = core_version, adam_fn: CoreFn | None = None) -> dict[str, Any]:
     if cfg.variant == "test" and not allow_test:
         raise RunnerError("the test variant is sealed until the experiment ends")
-    vp = variant_paths(ref, cfg.variant)
+    vp = variant_paths(ref, cfg.variant, cfg.stage)
     if not (vp.inputs / "MANIFEST.json").is_file() or not vp.expected.is_dir():
         raise RunnerError(f"the {cfg.variant} inputs or expected data are missing")
     sealed = cfg.variant == "test"
@@ -177,6 +184,13 @@ def run(cfg: RunConfig, agent: Any, ref: Path, *, runs_root: Path | None = None,
     run_id = f"{started:%Y%m%d-%H%M%S}-{cfg.name}-{uuid.uuid4().hex[:6]}"
     root = runs_root or sandbox.runs_root()
     b = sandbox.build(vp.inputs, cfg.arm, uuid.uuid4().hex[:12], root)
+    conformance = "CORE"
+    if cfg.stage == 2:   # the ADaM checks replace CORE in the round (owner decision, P4b)
+        from tools import adam_checks
+
+        core_fn = adam_fn or adam_conformance(b.box / "inputs" / "sdtm")
+        core_version_fn = lambda: adam_checks.VERSION   # noqa: E731
+        conformance = "ADaM checks"
     judge = b.run_dir / "judge"
     template = REPO / cfg.task_template
     system_prompt = REPO / cfg.agent_prompt if cfg.agent_prompt else None
@@ -192,7 +206,7 @@ def run(cfg: RunConfig, agent: Any, ref: Path, *, runs_root: Path | None = None,
     conditions = r2_conditions(cfg)
     for ds in cfg.datasets:
         sandbox.disable_knowledge(b)          # every task starts without the knowledge layer
-        task_ds = unit(ds, expected_names)
+        task_ds = unit(ds, expected_names, cfg.stage)
         previous: tuple[dict | None, dict | None] | None = None
         examples: list[dict[str, Any]] | None = None
         passed = False
@@ -228,7 +242,8 @@ def run(cfg: RunConfig, agent: Any, ref: Path, *, runs_root: Path | None = None,
                 else:
                     checks_arg = None
                 prompt = task.compose(ds, r, max_rounds, knowledge=b.knowledge, checks=checks_arg, previous=previous,
-                                      counterexamples=examples if r == 3 else None, template=template)
+                                      counterexamples=examples if r == 3 else None, template=template,
+                                      conformance=conformance)
                 turn = agent.run(b, prompt, session_id=sid, resume=sid is not None and s == 2)
                 transcripts.append(turn.transcript)
                 (rdir).mkdir(parents=True, exist_ok=True)

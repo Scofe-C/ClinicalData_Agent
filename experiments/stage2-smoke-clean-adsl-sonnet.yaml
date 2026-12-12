@@ -1,0 +1,13 @@
+# P4b U6 smoke: first real stage-2 run (clean / ADSL / R1), harness v2 settings.
+name: stage2-smoke-clean-adsl-sonnet
+stage: 2
+variant: clean
+arm: A
+datasets: [adsl]
+model: sonnet
+agent_prompt: agent/prompts/adam-deriver.v1.md
+lookup_prompt: agent/prompts/knowledge-lookup.v1.md
+max_rounds: 1
+budget_usd: 3.0
+task_template: agent/prompts/task-stage2.v1.md
+resume_session: true

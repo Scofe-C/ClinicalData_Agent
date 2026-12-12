@@ -296,7 +296,11 @@ def test_config_errors(doc: dict[str, Any]) -> None:
 
 def test_agent_visible_text_is_neutral(tmp_path: Path, ref: Path) -> None:
     texts = [(loop.REPO / "agent" / "prompts" / n).read_text(encoding="utf-8")
-             for n in ("sdtm-mapper.v1.md", "knowledge-lookup.v1.md", "task-stage1.v1.md")] + [task.lookup("dm")]
+             for n in ("sdtm-mapper.v1.md", "knowledge-lookup.v1.md", "task-stage1.v1.md", "adam-deriver.v1.md",
+                       "task-stage2.v1.md")] + [task.lookup("dm")]
+    texts += [task.compose("adsl", 1, 3, knowledge=False, checks=({"status": "succeeded", "issues": []}, None), previous=None,
+                           counterexamples=None, template=loop.REPO / "agent" / "prompts" / "task-stage2.v1.md",
+                           conformance="ADaM checks")]
     texts += [task.compose("dm", r, 3, knowledge=r > 1, checks=({"status": "succeeded", "issues": []}, None),
                           previous=({"status": "failed", "issues": []}, None) if r > 1 else None,
                           counterexamples=[{"dataset": "dm", "key": {"USUBJID": "S1"}, "var": "SEX", "out": "f", "expected": "F"}]
@@ -471,3 +475,83 @@ def test_metrics_registration_is_frozen_with_the_test_ledger() -> None:
     assert "agent/metrics/v1.yaml" in inject_traps.LOCK_SOURCES
     if inject_traps.LOCK.is_file():     # docs/ is not in the Linux image
         assert "source agent/metrics/v1.yaml: " in inject_traps.LOCK.read_text(encoding="utf-8")
+
+
+# --------------------------------------------------------------------------- stage 2 (P4b U6)
+ADSL_SPEC = """yamaa: "1.0"
+type: spec
+model: ADaM
+domain: ADSL
+keys: [USUBJID]
+input:
+  DM: ../inputs/sdtm/dm.parquet
+base: DM
+output:
+  path: ../output/adsl.parquet
+  columns: [STUDYID, USUBJID, SEX]
+columns:
+  - {name: STUDYID, type: str, label: Study, derivation: "'S'"}
+  - {name: USUBJID, type: str, label: Subject, derivation: DM.USUBJID}
+  - {name: SEX, type: str, label: Sex, derivation: DM.SEX}
+"""
+
+
+@pytest.fixture
+def ref2(ref: Path) -> Path:
+    dm = pl.DataFrame({"USUBJID": ["S01", "S02", "S03", "S04", "S05"], "SEX": SEX})
+    d = ref / "inputs-stage2" / "dev"
+    (d / "sdtm").mkdir(parents=True)
+    dm.write_parquet(d / "sdtm" / "dm.parquet")
+    files = {"sdtm/dm.parquet": (d / "sdtm" / "dm.parquet").read_bytes()}
+    (d / "MANIFEST.json").write_text(json.dumps({"arms": {"A": "a", "B": "b"}, "files": [
+        {"path": r, "sha256": _sha(b), "arms": ["A", "B"]} for r, b in files.items()]}), encoding="utf-8")
+    (ref / "expected" / "dev" / "adam").mkdir(parents=True)
+    dm.with_columns(STUDYID=pl.lit("S")).write_parquet(ref / "expected" / "dev" / "adam" / "adsl.parquet")
+    (ref / "ledger" / "dev-stage2.json").write_text(json.dumps({"variant": "dev", "stage": 2, "carried": [], "instances": [
+        {"instance_id": "dev-S2-C15-injected", "trap_id": "C15", "handling": "ASK (stage 2)", "subject": "S02",
+         "probe_cells": [{"dataset": "adsl", "key": {"USUBJID": "S02"}, "var": "SEX", "value": "f", "kind": "ask_default"}]},
+        {"instance_id": "dev-S2-C16-natural", "trap_id": "C16", "handling": "FIX (D-016)",
+         "probe_cells": [{"dataset": "adsl", "key": {"USUBJID": "S01"}, "var": "SEX", "value": "F", "kind": "exact"}]}]}),
+        encoding="utf-8")
+    return ref
+
+
+def step2(decisions: list[tuple]) -> Any:
+    def f(b: sandbox.Box, i: int, prompt: str) -> None:
+        if i == 0:
+            (b.box / "specs" / "adsl.yaml").write_text(ADSL_SPEC, encoding="utf-8")
+        c = card(decisions) | {"stage": 2, "dataset": "adsl"}
+        (b.box / "cards" / "adsl").mkdir(parents=True, exist_ok=True)
+        (b.box / "cards" / "adsl" / "step.json").write_text(json.dumps(c), encoding="utf-8")
+    return f
+
+
+def test_stage2_round_uses_adam_checks_and_the_stage2_ledger(ref2: Path, runkw: dict[str, Any]) -> None:
+    from tools import adam_checks
+
+    agent = ScriptedAgent(step2([("adsl", "S02", "SEX")]))
+    rec = loop.run(cfg(stage=2, datasets=["adsl"], task_template="agent/prompts/task-stage2.v1.md"), agent, ref2, **runkw)
+    assert rec["valid"], rec["invalid_reasons"]
+    r1 = rec["rounds"][0]
+    assert r1["datasets"] == ["adsl"] and r1["accepted"] and r1["cards"] == {"adsl": "valid"}
+    assert {i["trap_id"]: i["pass"] for i in r1["instances"]} == {"C15": True, "C16": True}
+    assert rec["core"]["version"] == adam_checks.VERSION and r1["core"]["ran"]
+    assert "ADAM-047" in r1["core"]["findings"]            # SITEID missing: the ADaM checks really ran on the output
+    assert "- Conformance (ADaM checks):" in agent.prompts[1] and "inputs/sdtm/" in agent.prompts[0]
+
+
+def test_stage2_ask_without_a_decision_entry_fails(ref2: Path, runkw: dict[str, Any]) -> None:
+    agent = ScriptedAgent(step2([]))
+    rec = loop.run(cfg(stage=2, datasets=["adsl"], max_rounds=1, task_template="agent/prompts/task-stage2.v1.md"),
+                   agent, ref2, **runkw)
+    inst = {i["trap_id"]: i for i in rec["rounds"][0]["instances"]}
+    assert inst["C15"]["card"] == "absent" and inst["C15"]["pass"] is False and inst["C16"]["card"] == "n/a"
+    assert not rec["rounds"][0]["accepted"]
+
+
+def test_stage2_config() -> None:
+    assert config.parse({"name": "t", "stage": 2, "variant": "dev", "arm": "A", "datasets": ["adsl"], "model": "m"}).stage == 2
+    with pytest.raises(config.ConfigError, match="datasets"):
+        config.parse({"name": "t", "stage": 2, "variant": "dev", "arm": "A", "datasets": ["dm"], "model": "m"})
+    with pytest.raises(config.ConfigError, match="stage"):
+        config.parse({"name": "t", "stage": 3, "variant": "dev", "arm": "A", "datasets": ["dm"], "model": "m"})

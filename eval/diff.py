@@ -56,6 +56,8 @@ def load_dir(d: Path) -> dict[str, pl.DataFrame]:
 
 def _text(s: pl.Series) -> pl.Series:
     """Compare as text: numbers through the reference formatter, blank = null (SDTM has no empty string)."""
+    if isinstance(s.dtype, pl.Datetime):   # one text form whatever the time unit or zone (the ledgers use microseconds)
+        s = s.dt.replace_time_zone(None).cast(pl.Datetime("us"))
     t = rd._norm(s) if s.dtype != pl.Null else s.cast(pl.String)
     return t.to_frame(s.name).select(pl.when(pl.col(s.name) == "").then(None).otherwise(pl.col(s.name)).alias(s.name)).to_series()
 
@@ -279,10 +281,11 @@ def ledger_cells(inst: dict[str, Any]) -> list[dict[str, Any]]:
                     seen.add(ident)
                     out.append(item)
             continue
-        ident = (c["dataset"], c["row"], c["var"])
+        where = "row" if "row" in c else "key"   # stage 2 (ADaM) cells name their record by key (P4b U5)
+        ident = (c["dataset"], json.dumps(c[where], sort_keys=True), c["var"])
         if ident not in seen:
             seen.add(ident)
-            out.append({k: c[k] for k in ("dataset", "row", "var", "value")} | {"kind": c.get("kind", "exact")})
+            out.append({k: c[k] for k in ("dataset", where, "var", "value")} | {"kind": c.get("kind", "exact")})
     return out
 
 
@@ -321,12 +324,20 @@ def card_entries(cards: list[dict[str, Any]]) -> list[tuple[str, str, str | None
     return out
 
 
+def review_card(inst: dict[str, Any]) -> str:
+    """The card section an instance needs. The stage-2 ledger (sealed, P4b U5) names none: an ASK instance needs a
+    decision entry (CLAUDE.md: log it in decisions_needed with the default used), any other instance none."""
+    if "review_card" in inst:
+        return inst["review_card"]
+    return "decision" if str(inst.get("handling", "")).startswith("ASK") else "none"
+
+
 def score_card(inst: dict[str, Any], cells: list[dict[str, Any]], entries: list[tuple]) -> str:
     """exact | wrong_section | partial | absent | n/a (structured-key match; partial goes to the judge)."""
-    want = inst["review_card"]
+    want = review_card(inst)
     if want == "none":
         return "n/a"
-    subject = inst["subject"]
+    subject = inst.get("subject", "*")
     targets = {(c["dataset"], c["var"]) for c in cells}
     datasets = {c["dataset"] for c in cells} | set(inst.get("footprint", []))
     mine = [e for e in entries if subject == "*" or e[2] == subject]

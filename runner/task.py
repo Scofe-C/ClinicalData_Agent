@@ -17,7 +17,7 @@ REPO = Path(__file__).resolve().parent.parent
 TEMPLATE = REPO / "agent" / "prompts" / "task-stage1.v1.md"
 MAX_ISSUES = 25
 
-KNOWLEDGE = """- `knowledge/excerpts/`: excerpts of the standards (SDTMIG and related), with their sources.
+KNOWLEDGE = """- `knowledge/excerpts/`: excerpts of the standards (SDTMIG, ADaMIG and related), with their sources.
 - `knowledge/notes/{dataset}.md` (if present): excerpts a colleague collected for {DATASET}, with sources.
 - `ctool profile <file> --ties`: also lists records of one group that share a date value.
 """
@@ -39,11 +39,11 @@ def engine_lines(result: dict[str, Any] | None) -> list[str]:
     return lines
 
 
-def core_lines(summary: dict[str, Any] | None) -> list[str]:
+def core_lines(summary: dict[str, Any] | None, conformance: str = "CORE") -> list[str]:
     if not summary:
-        return ["- Conformance (CORE): not run (no output dataset)."]
+        return [f"- Conformance ({conformance}): not run (no output dataset)."]
     issues = summary.get("issues") or []
-    lines = [f"- Conformance (CORE): {len(issues)} rule finding(s)."]
+    lines = [f"- Conformance ({conformance}): {len(issues)} rule finding(s)."]
     for i in issues[:MAX_ISSUES]:
         lines.append(f"  - {i.get('core_id')} ({i.get('cdisc_rule_id')}) on {i.get('dataset')}: {i.get('message')} "
                      f"[{i.get('issues')} record(s)]")
@@ -52,20 +52,20 @@ def core_lines(summary: dict[str, Any] | None) -> list[str]:
 
 def compose(dataset: str, round_no: int, max_rounds: int, *, knowledge: bool, checks: tuple[dict | None, dict | None] | None,
             previous: tuple[dict | None, dict | None] | None, counterexamples: list[dict[str, Any]] | None,
-            template: Path = TEMPLATE) -> str:
+            template: Path = TEMPLATE, conformance: str = "CORE") -> str:
     """The message for one agent session. CHECKS: (engine, CORE) on the current spec inside this round.
     PREVIOUS: (engine, CORE) at the end of the previous, not accepted, round."""
     parts: list[str] = []
     if previous is not None:
         parts += ["", "## Previous round", f"Round {round_no - 1} was not accepted. Its final checks:",
-                  *engine_lines(previous[0]), *core_lines(previous[1])]
+                  *engine_lines(previous[0]), *core_lines(previous[1], conformance)]
     if counterexamples:
         parts += ["", "## Records where your output differs from the expected output",
                   "Each item: the record key, the variable, your value, the expected value. "
                   "With variable null, a whole record is missing from your output or is not expected.", "```json",
                   json.dumps(counterexamples, indent=1, ensure_ascii=False), "```"]
     if checks is not None:
-        parts += ["", "## Checks on your current spec", *engine_lines(checks[0]), *core_lines(checks[1]),
+        parts += ["", "## Checks on your current spec", *engine_lines(checks[0]), *core_lines(checks[1], conformance),
                   "Revise the spec and the card where these checks show a problem; then stop."]
     text = template.read_text(encoding="utf-8")
     return text.format(DATASET=dataset.upper(), dataset=dataset, round=round_no, max_rounds=max_rounds,

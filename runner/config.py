@@ -10,6 +10,8 @@ from typing import Any
 import yaml
 
 STAGE1_DATASETS = ("dm", "ae", "ex", "ds", "sv", "vs")
+STAGE2_DATASETS = ("adsl",)
+DATASETS = {1: STAGE1_DATASETS, 2: STAGE2_DATASETS}
 VARIANTS = ("clean", "dev", "test")
 
 
@@ -53,22 +55,23 @@ def parse(doc: dict[str, Any]) -> RunConfig:
             raise ConfigError(f"config needs {k!r}")
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", str(doc["name"])):
         raise ConfigError("name: lower-case letters, digits and dashes")
-    if doc.get("stage", 1) != 1:
-        raise ConfigError("only stage 1 is implemented (stage 2 comes with P4b)")
+    stage = doc.get("stage", 1)
+    if stage not in DATASETS:
+        raise ConfigError("stage must be 1 or 2")
     if doc["variant"] not in VARIANTS:
         raise ConfigError(f"variant must be one of {VARIANTS}")
     if doc["arm"] not in ("A", "B"):
         raise ConfigError("arm must be A or B")
     ds = [str(d).lower() for d in doc["datasets"]]
-    bad = [d for d in ds if d not in STAGE1_DATASETS]
+    bad = [d for d in ds if d not in DATASETS[stage]]
     if not ds or bad or len(set(ds)) != len(ds):
-        raise ConfigError(f"datasets: a non-empty list from {STAGE1_DATASETS}, no repeats")
+        raise ConfigError(f"datasets: a non-empty list from {DATASETS[stage]}, no repeats")
     rounds = int(doc.get("max_rounds", 3))
     if not 1 <= rounds <= 3:
         raise ConfigError("max_rounds: 1 to 3")
     if doc.get("agent", "claude") not in ("claude", "scripted"):
         raise ConfigError("agent: claude or scripted")
-    return RunConfig(name=doc["name"], variant=doc["variant"], arm=doc["arm"], datasets=ds, model=str(doc["model"]),
+    return RunConfig(name=doc["name"], variant=doc["variant"], arm=doc["arm"], datasets=ds, model=str(doc["model"]), stage=stage,
                      agent_prompt=doc.get("agent_prompt"), lookup_prompt=doc.get("lookup_prompt"), task_template=doc.get("task_template", RunConfig.task_template),
                      max_rounds=rounds, budget_usd=float(doc.get("budget_usd", 2.0)), agent=doc.get("agent", "claude"),
                      resume_session=bool(doc.get("resume_session", False)),
@@ -87,15 +90,24 @@ class VariantPaths:
     pool: str
 
 
-def variant_paths(ref: Path, variant: str) -> VariantPaths:
-    """Judge-side locations. clean: the pool's own SDTM, no ledger; dev/test: expected + ledger (ADR 0007)."""
+def variant_paths(ref: Path, variant: str, stage: int = 1) -> VariantPaths:
+    """Judge-side locations. clean: the pool's own data, no ledger; dev/test: expected + ledger (ADR 0007).
+    Stage 2 reads the stage-2 bundle and is scored on the expected ADaM with the stage-2 ledger (P4b U5)."""
+    if stage == 2:
+        pool = "test80" if variant == "test" else "pool80"
+        if variant == "clean":
+            return VariantPaths(ref / "inputs-stage2" / "clean", ref / pool / "adam", None, pool)
+        return VariantPaths(ref / "inputs-stage2" / variant, ref / "expected" / variant / "adam",
+                            ref / "ledger" / f"{variant}-stage2.json", pool)
     if variant == "clean":
         return VariantPaths(ref / "inputs" / "clean", ref / "pool80" / "sdtm", None, "pool80")
     pool = "pool80" if variant == "dev" else "test80"
     return VariantPaths(ref / "inputs" / variant, ref / "expected" / variant / "sdtm", ref / "ledger" / f"{variant}.json", pool)
 
 
-def unit(dataset: str, expected_names: set[str]) -> list[str]:
-    """A task's datasets: the domain and, if the expected data has it, its SUPP dataset."""
+def unit(dataset: str, expected_names: set[str], stage: int = 1) -> list[str]:
+    """A task's datasets: the domain and, if the expected data has it, its SUPP dataset (stage 1); stage 2: itself."""
+    if stage == 2:
+        return [dataset]
     supp = f"supp{dataset}"
     return [dataset, supp] if supp in expected_names else [dataset]

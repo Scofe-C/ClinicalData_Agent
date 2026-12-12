@@ -1,0 +1,48 @@
+"""Tests for datagen.build_stage2_inputs (synthetic data)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import polars as pl
+import pytest
+
+from datagen import build_stage2_inputs as b2
+from test_build_inputs import FORBIDDEN
+
+
+def test_sdtm_view_keeps_only_reference_columns_in_order() -> None:
+    sdtm = {"dm": pl.DataFrame({"_ROW": [0], "CRF_RACE_WHITE": ["Y"], "SEX": ["F"], "USUBJID": ["A"]}),
+            "ex": pl.DataFrame({"USUBJID": ["A"], "RFSTDTC": ["2014"], "EXSEQ": [1.0]})}
+    ref = {"dm": pl.DataFrame({"USUBJID": ["x"], "SEX": ["x"], "RFPENDTC": ["x"]}),
+           "ex": pl.DataFrame({"USUBJID": ["x"], "EXSEQ": [1.0]})}
+    v = b2.sdtm_view(sdtm, ref)
+    assert v["dm"].columns == ["USUBJID", "SEX"] and v["ex"].columns == ["USUBJID", "EXSEQ"]
+    with pytest.raises(b2.Stage2InputsError, match="not a reference"):
+        b2.sdtm_view({"lb": pl.DataFrame({"USUBJID": ["A"]})}, ref)
+
+
+def test_variables_skip_out_of_scope_columns_and_carry_labels(tmp_path: Path) -> None:
+    (tmp_path / "MANIFEST.json").write_text(json.dumps({"datasets": [{"id": "adam/adsl", "columns": [
+        {"name": "USUBJID", "label": "Unique Subject Identifier"}, {"name": "AGEGR1", "label": "Pooled Age Group 1"},
+        {"name": "LSTALVDT", "label": "Date Last Known Alive"}]}]}), encoding="utf-8")
+    adsl = pl.DataFrame({"USUBJID": ["A"], "AGEGR1": [">64"], "LSTALVDT": [None], "TRTSDTM": [None]},
+                        schema={"USUBJID": pl.String, "AGEGR1": pl.String, "LSTALVDT": pl.Date, "TRTSDTM": pl.Datetime("us")})
+    v = b2.variables(tmp_path, {"ignore_columns": [{"dataset": "adsl", "column": "LSTALVDT"}]}, {"adsl": adsl})
+    assert v.to_dicts() == [
+        {"dataset": "adsl", "variable": "USUBJID", "label": "Unique Subject Identifier", "type": "str"},
+        {"dataset": "adsl", "variable": "AGEGR1", "label": "Pooled Age Group 1", "type": "str"},
+        {"dataset": "adsl", "variable": "TRTSDTM", "label": None, "type": "datetime"}]
+
+
+def test_bundle_manifest_and_neutral_text(tmp_path: Path) -> None:
+    v = pl.DataFrame({"dataset": ["adsl"], "variable": ["AGEGR1"], "label": ["Pooled Age Group 1"], "type": ["str"]})
+    m = b2.write_bundle(tmp_path, {"dm": pl.DataFrame({"USUBJID": ["A"]})}, v)
+    assert sorted(f["path"] for f in m["files"]) == ["design/adam_variables.md", "design/adam_variables.parquet",
+                                                    "sap/extract.md", "sdtm/dm.parquet"]
+    assert all(f["arms"] == ["A", "B"] for f in m["files"])
+    for f in m["files"]:
+        if f["path"].endswith(".md"):
+            text = (tmp_path / f["path"]).read_text(encoding="utf-8").replace("Pooled", "")   # CDISC label wording
+            assert not FORBIDDEN.search(text), f["path"]
