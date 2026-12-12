@@ -33,6 +33,7 @@ COPY agent/prompts/ agent/prompts/
 COPY agent/metrics/ agent/metrics/
 COPY datagen/ datagen/
 COPY pipeline/decisions/ pipeline/decisions/
+COPY pipeline/sap/ pipeline/sap/
 
 # Unprivileged runtime user; /out is the only writable mount at run time.
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin runner \
