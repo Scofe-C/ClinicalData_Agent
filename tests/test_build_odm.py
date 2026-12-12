@@ -171,3 +171,11 @@ def test_design_variable_missing_from_pool_is_refused(tmp_path: Path) -> None:
     pl.read_parquet(ref / "pool80/sdtm/ex.parquet").drop("EXDOSE").write_parquet(ref / "pool80/sdtm/ex.parquet")
     with pytest.raises(bo.BuildError, match="EXDOSE is not in sdtm/ex"):
         bo.build(ref)
+
+
+def test_edc_visit_number_only_on_unscheduled_visits(built) -> None:
+    ref, s = built
+    t = yamaa.read_odm(str(ref / "inputs/odm/clean.xml")).to_pylist()
+    nums = [(r["StudyEventOID"], r["Value"]) for r in t if r["ItemOID"] == "IT.VISIT.UNSVISNUM"]
+    assert nums == [("SE.UNSCHED", "3.1")]
+    assert s["lossless"]["ok"]

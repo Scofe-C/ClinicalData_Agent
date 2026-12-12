@@ -82,6 +82,8 @@ forms:
     group: {oid: IG.VISIT, name: Visit date}
     items:
       - {oid: IT.VISIT.SVSTDTC, var: SVSTDTC, question: Visit date}
+      # Owner ruling 2026-12-11 (P2 U2): EDC assigns unscheduled visit numbers; trap S04 is injected in P3.
+      - {oid: IT.VISIT.UNSVISNUM, var: VISITNUM, question: "Unscheduled visit number (assigned by EDC)", only_event: unscheduled}
   - oid: F.EX
     name: Study Drug Administration
     domain: ex

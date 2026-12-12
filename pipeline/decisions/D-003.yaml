@@ -1,0 +1,8 @@
+id: D-003
+question: "How is RFENDTC derived?"
+ruling: >-
+  RFENDTC = DSSTDTC of the subject's DS record with DSCAT = DISPOSITION EVENT, for randomized subjects. It is null for screen failures (no randomization record).
+who: owner
+date: 2026-12-11
+evidence: "100% (n=80); datagen.derivation_check on pool80, 2026-12-11"
+related_traps: []

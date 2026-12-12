@@ -1,0 +1,7 @@
+# What the zero-diff comparison (P4 eval, P5 smoke test) ignores, and why. Owner rulings only.
+version: 1
+ignore_columns:
+  - {column: EPOCH, reason: "absent from the reference (gap A1 accepted, P1 checkpoint)"}
+  - {dataset: dm, column: RFPENDTC, reason: "no rule reproduces it from the core-set data (9/80 differ); likely uses other domains (P2 U2)"}
+ignore_records:
+  - {dataset: suppdm, where: {QNAM: EFFICACY}, reason: "depends on efficacy assessments outside the core set (6 randomized subjects lack it) (P2 U2)"}

@@ -1,0 +1,8 @@
+id: D-004
+question: "How is DTHFL derived?"
+ruling: >-
+  DTHFL = Y when DTHDTC is present, otherwise null.
+who: owner
+date: 2026-12-11
+evidence: "100% (n=80); datagen.derivation_check on pool80, 2026-12-11"
+related_traps: []

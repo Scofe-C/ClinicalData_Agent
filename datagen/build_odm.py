@@ -223,6 +223,7 @@ def make_plan(sdtm: dict[str, pl.DataFrame], design: dict[str, Any]) -> Plan:
                     instances.append(inst)
         elif layout in ("visit", "visit_log"):
             specs = [register(i, ds) for i in form["items"]]
+            unsched_only = {i["oid"] for i in form["items"] if i.get("only_event") == "unscheduled"}
             for (usubjid, visitnum), grp in df.group_by(["USUBJID", "VISITNUM"]):
                 rows = _rows(grp.sort(form["order_by"]) if layout == "visit_log" else grp)
                 if layout == "visit" and len(rows) > 1:
@@ -232,6 +233,8 @@ def make_plan(sdtm: dict[str, pl.DataFrame], design: dict[str, Any]) -> Plan:
                     inst = Instance(skey[usubjid], event, erep, form["oid"], form["group"]["oid"],
                                     str(n) if layout == "visit_log" else None)
                     for it in specs:
+                        if it.oid in unsched_only and event != unsched:
+                            continue  # e.g. the EDC visit number exists only on unscheduled visits
                         add(inst, it, ds, r)
                     instances.append(inst)
         elif layout == "horizontal":
