@@ -158,3 +158,15 @@ Each answer is backed by `tests/engine_probes/test_pNN_*.py` (characterization t
 - **S03:** repeat keys are preserved.
 - **S06/H10:** an ItemOID used on two forms fails a bare `odm` read (`odm_not_unique`, NAME-13). It must be scoped, for example `form: [F.DM]`.
 - **S01:** `TransactionType="Remove"` inside a snapshot, or `FileType="Transactional"`, makes yamaa **refuse the whole file** (`source_odm_transactional`, ODM-1). Item-level `Insert` and `Update` are accepted, but are not reported in the `TransactionType` column.
+
+### P09 ODM → SDTM row shaping — `test_p09_odm_to_sdtm.py` [Verified]
+- **`read_odm` output.** It keeps partialDate values as text and resolves `ItemName`, `FormName` and `EventName` from the metadata. It does **not** carry DataType, codelists or units, so the CRF must document those.
+- **One row per subject:** `rows: [{group_by: [ODM.SubjectKey]}]`, with columns from `{odm: ODM.<ItemOID>}`.
+- **One row per log line (AE):** group by (SubjectKey, ItemGroupOID, ItemGroupRepeatKey). The repeat key converts to an `int` column by type.
+- **Horizontal VS to long:** write one row template per test with the same group keys and `filter: "... AND VSORRES IS NOT NULL"`. A test that was not collected yields no row.
+- **One row per visit event, including repeating unscheduled events:** use `case` to fill the null repeat key of scheduled events.
+- **Pitfalls, each asserted:**
+  - A grouped template's `filter` cannot read raw record fields (`phase_boundary`, ROW-6). Derive the field into a column first, then filter on that column.
+  - `TO_INT` is prohibited (FORMULA-13).
+  - Key columns must not be missing (`missing_key`, OUTPUT-3).
+  - `first_available` takes variables only, not literals.

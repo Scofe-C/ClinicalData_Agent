@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Probe 09: synthetic ODM 1.3.2 with metadata, horizontal VS, AE log, repeating unscheduled visits (no real data). -->
+<ODM xmlns="http://www.cdisc.org/ns/odm/v1.3" ODMVersion="1.3.2" FileType="Snapshot" FileOID="SPIKE.P2U0" CreationDateTime="2026-12-11T00:00:00">
+  <Study OID="STUDY01">
+    <GlobalVariables><StudyName>S</StudyName><StudyDescription>S</StudyDescription><ProtocolName>S</ProtocolName></GlobalVariables>
+    <BasicDefinitions><MeasurementUnit OID="MU.MMHG" Name="mmHg"><Symbol><TranslatedText>mmHg</TranslatedText></Symbol></MeasurementUnit></BasicDefinitions>
+    <MetaDataVersion OID="MDV.1" Name="v1">
+      <Protocol><StudyEventRef StudyEventOID="SE.BASELINE" Mandatory="Yes"/><StudyEventRef StudyEventOID="SE.UNSCHED" Mandatory="No"/><StudyEventRef StudyEventOID="SE.COMMON" Mandatory="No"/></Protocol>
+      <StudyEventDef OID="SE.BASELINE" Name="BASELINE" Repeating="No" Type="Scheduled"><FormRef FormOID="F.VISIT" Mandatory="Yes"/><FormRef FormOID="F.VS" Mandatory="No"/></StudyEventDef>
+      <StudyEventDef OID="SE.UNSCHED" Name="UNSCHEDULED" Repeating="Yes" Type="Unscheduled"><FormRef FormOID="F.VISIT" Mandatory="Yes"/><FormRef FormOID="F.VS" Mandatory="No"/></StudyEventDef>
+      <StudyEventDef OID="SE.COMMON" Name="COMMON" Repeating="No" Type="Common"><FormRef FormOID="F.AE" Mandatory="No"/><FormRef FormOID="F.DM" Mandatory="Yes"/></StudyEventDef>
+      <FormDef OID="F.VISIT" Name="Visit" Repeating="No"><ItemGroupRef ItemGroupOID="IG.VISIT" Mandatory="Yes"/></FormDef>
+      <FormDef OID="F.VS" Name="Vital Signs" Repeating="No"><ItemGroupRef ItemGroupOID="IG.VS" Mandatory="Yes"/></FormDef>
+      <FormDef OID="F.AE" Name="Adverse Events" Repeating="No"><ItemGroupRef ItemGroupOID="IG.AE" Mandatory="No"/></FormDef>
+      <FormDef OID="F.DM" Name="Demographics" Repeating="No"><ItemGroupRef ItemGroupOID="IG.DM" Mandatory="Yes"/></FormDef>
+      <ItemGroupDef OID="IG.VISIT" Name="Visit" Repeating="No"><ItemRef ItemOID="IT.VISIT.SVSTDTC" Mandatory="Yes"/></ItemGroupDef>
+      <ItemGroupDef OID="IG.VS" Name="Vital signs by timepoint" Repeating="Yes"><ItemRef ItemOID="IT.VS.VSTPT" Mandatory="Yes"/><ItemRef ItemOID="IT.VS.SYSBP" Mandatory="No"/><ItemRef ItemOID="IT.VS.DIABP" Mandatory="No"/></ItemGroupDef>
+      <ItemGroupDef OID="IG.AE" Name="AE log" Repeating="Yes"><ItemRef ItemOID="IT.AE.AETERM" Mandatory="Yes"/><ItemRef ItemOID="IT.AE.AESTDTC" Mandatory="No"/><ItemRef ItemOID="IT.AE.AESEV" Mandatory="No"/></ItemGroupDef>
+      <ItemGroupDef OID="IG.DM" Name="Demographics" Repeating="No"><ItemRef ItemOID="IT.DM.SEX" Mandatory="Yes"/><ItemRef ItemOID="IT.DM.AGE" Mandatory="Yes"/><ItemRef ItemOID="IT.DM.BRTHDTC" Mandatory="No"/></ItemGroupDef>
+      <ItemDef OID="IT.VISIT.SVSTDTC" Name="Visit date" DataType="date"><Question><TranslatedText>Date of visit</TranslatedText></Question></ItemDef>
+      <ItemDef OID="IT.VS.VSTPT" Name="Timepoint" DataType="text" Length="40"><Question><TranslatedText>Timepoint</TranslatedText></Question></ItemDef>
+      <ItemDef OID="IT.VS.SYSBP" Name="Systolic BP" DataType="integer" Length="3"><Question><TranslatedText>Systolic blood pressure</TranslatedText></Question><MeasurementUnitRef MeasurementUnitOID="MU.MMHG"/></ItemDef>
+      <ItemDef OID="IT.VS.DIABP" Name="Diastolic BP" DataType="integer" Length="3"><Question><TranslatedText>Diastolic blood pressure</TranslatedText></Question><MeasurementUnitRef MeasurementUnitOID="MU.MMHG"/></ItemDef>
+      <ItemDef OID="IT.AE.AETERM" Name="AE term" DataType="text" Length="200"><Question><TranslatedText>Adverse event</TranslatedText></Question></ItemDef>
+      <ItemDef OID="IT.AE.AESTDTC" Name="AE start" DataType="partialDate"><Question><TranslatedText>Start date</TranslatedText></Question></ItemDef>
+      <ItemDef OID="IT.AE.AESEV" Name="Severity" DataType="text" Length="8"><Question><TranslatedText>Severity</TranslatedText></Question><CodeListRef CodeListOID="CL.AESEV"/></ItemDef>
+      <ItemDef OID="IT.DM.SEX" Name="Sex" DataType="text" Length="1"><Question><TranslatedText>Sex</TranslatedText></Question><CodeListRef CodeListOID="CL.SEX"/></ItemDef>
+      <ItemDef OID="IT.DM.AGE" Name="Age" DataType="integer" Length="3"><Question><TranslatedText>Age</TranslatedText></Question></ItemDef>
+      <ItemDef OID="IT.DM.BRTHDTC" Name="Birth date" DataType="date"><Question><TranslatedText>Date of birth</TranslatedText></Question></ItemDef>
+      <CodeList OID="CL.AESEV" Name="Severity" DataType="text"><CodeListItem CodedValue="MILD"><Decode><TranslatedText>Mild</TranslatedText></Decode></CodeListItem><CodeListItem CodedValue="MODERATE"><Decode><TranslatedText>Moderate</TranslatedText></Decode></CodeListItem></CodeList>
+      <CodeList OID="CL.SEX" Name="Sex" DataType="text"><CodeListItem CodedValue="F"><Decode><TranslatedText>Female</TranslatedText></Decode></CodeListItem><CodeListItem CodedValue="M"><Decode><TranslatedText>Male</TranslatedText></Decode></CodeListItem></CodeList>
+    </MetaDataVersion>
+  </Study>
+  <ClinicalData StudyOID="STUDY01" MetaDataVersionOID="MDV.1">
+    <SubjectData SubjectKey="001">
+      <StudyEventData StudyEventOID="SE.COMMON">
+        <FormData FormOID="F.DM"><ItemGroupData ItemGroupOID="IG.DM"><ItemData ItemOID="IT.DM.SEX" Value="F"/><ItemData ItemOID="IT.DM.AGE" Value="63"/><ItemData ItemOID="IT.DM.BRTHDTC" Value="1950-12-26"/></ItemGroupData></FormData>
+        <FormData FormOID="F.AE">
+          <ItemGroupData ItemGroupOID="IG.AE" ItemGroupRepeatKey="1"><ItemData ItemOID="IT.AE.AETERM" Value="HEADACHE"/><ItemData ItemOID="IT.AE.AESTDTC" Value="2014-01"/><ItemData ItemOID="IT.AE.AESEV" Value="MILD"/></ItemGroupData>
+          <ItemGroupData ItemGroupOID="IG.AE" ItemGroupRepeatKey="2"><ItemData ItemOID="IT.AE.AETERM" Value="NAUSEA"/><ItemData ItemOID="IT.AE.AESTDTC" Value="2014"/></ItemGroupData>
+        </FormData>
+      </StudyEventData>
+      <StudyEventData StudyEventOID="SE.BASELINE">
+        <FormData FormOID="F.VISIT"><ItemGroupData ItemGroupOID="IG.VISIT"><ItemData ItemOID="IT.VISIT.SVSTDTC" Value="2014-01-02"/></ItemGroupData></FormData>
+        <FormData FormOID="F.VS">
+          <ItemGroupData ItemGroupOID="IG.VS" ItemGroupRepeatKey="815"><ItemData ItemOID="IT.VS.VSTPT" Value="AFTER LYING DOWN FOR 5 MINUTES"/><ItemData ItemOID="IT.VS.SYSBP" Value="120"/><ItemData ItemOID="IT.VS.DIABP" Value="80"/></ItemGroupData>
+          <ItemGroupData ItemGroupOID="IG.VS" ItemGroupRepeatKey="816"><ItemData ItemOID="IT.VS.VSTPT" Value="AFTER STANDING FOR 1 MINUTE"/><ItemData ItemOID="IT.VS.SYSBP" Value="118"/></ItemGroupData>
+        </FormData>
+      </StudyEventData>
+      <StudyEventData StudyEventOID="SE.UNSCHED" StudyEventRepeatKey="1">
+        <FormData FormOID="F.VISIT"><ItemGroupData ItemGroupOID="IG.VISIT"><ItemData ItemOID="IT.VISIT.SVSTDTC" Value="2014-02-10"/></ItemGroupData></FormData>
+      </StudyEventData>
+      <StudyEventData StudyEventOID="SE.UNSCHED" StudyEventRepeatKey="2">
+        <FormData FormOID="F.VISIT"><ItemGroupData ItemGroupOID="IG.VISIT"><ItemData ItemOID="IT.VISIT.SVSTDTC" Value="2014-03-11"/></ItemGroupData></FormData>
+      </StudyEventData>
+    </SubjectData>
+  </ClinicalData>
+</ODM>

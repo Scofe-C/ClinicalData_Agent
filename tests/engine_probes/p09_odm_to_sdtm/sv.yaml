@@ -1,0 +1,30 @@
+# Probe 09: one SV row per visit event incl. repeating unscheduled events (case fills the null repeat key).
+yamaa: "1.0"
+type: spec
+model: SDTM
+domain: SV
+keys: [USUBJID, EVENT, EVREP]
+input:
+  ODM: odm.xml
+rows:
+  - id: visit
+    dataset: ODM
+    group_by: [ODM.SubjectKey, ODM.StudyEventOID, ODM.StudyEventRepeatKey, ODM.FormOID]
+    filter: "FORM = 'F.VISIT'"
+    derivations:
+      USUBJID: ODM.SubjectKey
+      EVENT: ODM.StudyEventOID
+      EVREP:
+        case:
+          - {when: "ODM.StudyEventRepeatKey IS NULL", then: "'0'"}
+          - {otherwise: ODM.StudyEventRepeatKey}
+      FORM: ODM.FormOID
+output:
+  path: sv.csv
+  columns: [USUBJID, EVENT, EVREP, SVSTDTC]
+columns:
+  - {name: USUBJID, type: str, label: Subject}
+  - {name: EVENT, type: str, label: Event}
+  - {name: EVREP, type: str, label: Event repeat}
+  - {name: FORM, type: str, label: Form}
+  - {name: SVSTDTC, type: str, label: Visit date, derivation: {odm: ODM.IT.VISIT.SVSTDTC}}

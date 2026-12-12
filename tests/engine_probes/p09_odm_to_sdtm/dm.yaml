@@ -1,0 +1,22 @@
+# Probe 09: one DM row per subject via rows.group_by + odm verb.
+yamaa: "1.0"
+type: spec
+model: SDTM
+domain: DM
+keys: [USUBJID]
+input:
+  ODM: odm.xml
+rows:
+  - id: subject
+    dataset: ODM
+    group_by: [ODM.SubjectKey]
+    derivations:
+      USUBJID: ODM.SubjectKey
+output:
+  path: dm.csv
+  columns: [USUBJID, SEX, AGE, BRTHDTC]
+columns:
+  - {name: USUBJID, type: str, label: Subject}
+  - {name: SEX, type: str, label: Sex, derivation: {odm: ODM.IT.DM.SEX}}
+  - {name: AGE, type: int, label: Age, derivation: {odm: ODM.IT.DM.AGE}}
+  - {name: BRTHDTC, type: str, label: Birth, derivation: {odm: ODM.IT.DM.BRTHDTC}}

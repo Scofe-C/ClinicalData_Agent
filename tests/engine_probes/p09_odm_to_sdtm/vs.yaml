@@ -1,0 +1,45 @@
+# Probe 09: horizontal VS to long, one row template per test; uncollected tests give no row.
+yamaa: "1.0"
+type: spec
+model: SDTM
+domain: VS
+keys: [USUBJID, VSTESTCD, EVENT, TPKEY]
+input:
+  ODM: odm.xml
+rows:
+  - id: sysbp
+    dataset: ODM
+    group_by: [ODM.SubjectKey, ODM.StudyEventOID, ODM.StudyEventRepeatKey, ODM.ItemGroupOID, ODM.ItemGroupRepeatKey]
+    filter: "IGOID = 'IG.VS' AND VSORRES IS NOT NULL"
+    derivations:
+      USUBJID: ODM.SubjectKey
+      EVENT: ODM.StudyEventOID
+      EVREP: ODM.StudyEventRepeatKey
+      TPKEY: ODM.ItemGroupRepeatKey
+      IGOID: ODM.ItemGroupOID
+      VSTESTCD: "'SYSBP'"
+      VSORRES: {odm: ODM.IT.VS.SYSBP}
+  - id: diabp
+    dataset: ODM
+    group_by: [ODM.SubjectKey, ODM.StudyEventOID, ODM.StudyEventRepeatKey, ODM.ItemGroupOID, ODM.ItemGroupRepeatKey]
+    filter: "IGOID = 'IG.VS' AND VSORRES IS NOT NULL"
+    derivations:
+      USUBJID: ODM.SubjectKey
+      EVENT: ODM.StudyEventOID
+      EVREP: ODM.StudyEventRepeatKey
+      TPKEY: ODM.ItemGroupRepeatKey
+      IGOID: ODM.ItemGroupOID
+      VSTESTCD: "'DIABP'"
+      VSORRES: {odm: ODM.IT.VS.DIABP}
+output:
+  path: vs.csv
+  columns: [USUBJID, EVENT, EVREP, TPKEY, VSTESTCD, VSORRES, VSTPT]
+columns:
+  - {name: USUBJID, type: str, label: Subject}
+  - {name: EVENT, type: str, label: Event}
+  - {name: EVREP, type: str, label: Event repeat}
+  - {name: TPKEY, type: str, label: Timepoint group}
+  - {name: IGOID, type: str, label: Item group}
+  - {name: VSTESTCD, type: str, label: Test code}
+  - {name: VSORRES, type: str, label: Result}
+  - {name: VSTPT, type: str, label: Timepoint, derivation: {odm: ODM.IT.VS.VSTPT}}

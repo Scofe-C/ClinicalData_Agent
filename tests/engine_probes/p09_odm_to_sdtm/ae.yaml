@@ -1,0 +1,27 @@
+# Probe 09: one AE row per log line; AESEQ from ItemGroupRepeatKey; group filter reads a derived column.
+yamaa: "1.0"
+type: spec
+model: SDTM
+domain: AE
+keys: [USUBJID, AESEQ]
+input:
+  ODM: odm.xml
+rows:
+  - id: aeline
+    dataset: ODM
+    group_by: [ODM.SubjectKey, ODM.ItemGroupOID, ODM.ItemGroupRepeatKey]
+    filter: "IGOID = 'IG.AE'"
+    derivations:
+      USUBJID: ODM.SubjectKey
+      IGOID: ODM.ItemGroupOID
+      AESEQ: ODM.ItemGroupRepeatKey
+output:
+  path: ae.csv
+  columns: [USUBJID, AESEQ, AETERM, AESTDTC, AESEV]
+columns:
+  - {name: USUBJID, type: str, label: Subject}
+  - {name: IGOID, type: str, label: Item group}
+  - {name: AESEQ, type: int, label: Seq}
+  - {name: AETERM, type: str, label: Term, derivation: {odm: ODM.IT.AE.AETERM}}
+  - {name: AESTDTC, type: str, label: Start, derivation: {odm: ODM.IT.AE.AESTDTC}}
+  - {name: AESEV, type: str, label: Severity, derivation: {odm: ODM.IT.AE.AESEV}}
