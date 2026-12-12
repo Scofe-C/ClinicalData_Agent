@@ -60,7 +60,7 @@ def box(bundle: Path, runs: Path) -> sandbox.Box:
 
 def ctool(b: sandbox.Box, *args: str) -> subprocess.CompletedProcess[str]:
     """What the ctool wrapper does, without needing sh on the test host."""
-    env = sandbox.agent_env(b) | {sandbox.ROOT_ENV: str(b.box.resolve())}
+    env = sandbox.agent_env(b) | {sandbox.ROOT_ENV: str(b.box.resolve()), sandbox.LOG_ENV: str(b.tool_log)}
     return subprocess.run([sys.executable, "-I", str(b.toolhome / "tools" / "launch.py"), *args], cwd=b.box, env=env,
                           capture_output=True, text=True, encoding="utf-8", timeout=120)
 
@@ -77,13 +77,44 @@ def test_box_holds_only_the_arms_inputs(box: sandbox.Box) -> None:
     assert wrapper.startswith("#!/bin/sh\n") and " -I " in wrapper and sandbox.ROOT_ENV in wrapper
 
 
-def test_arm_b_and_knowledge(bundle: Path, runs: Path) -> None:
-    b = sandbox.build(bundle, "B", "run2", runs, knowledge=True)
+def test_arm_b_and_knowledge_at_r2(bundle: Path, runs: Path, tmp_path: Path) -> None:
+    b = sandbox.build(bundle, "B", "run2", runs)
     try:
         assert (b.box / "inputs/crf/annotated.md").is_file() and not (b.box / "inputs/crf/blank.md").exists()
-        assert sandbox.agent_env(b, {"PATH": "x"})[sandbox.TIES_ENV] == "1"
+        assert not (b.box / "knowledge").exists() and sandbox.TIES_ENV not in sandbox.agent_env(b, {"PATH": "x"})
+        before = sandbox.knowledge_hash(b)
+        with pytest.raises(sandbox.SandboxError, match="no excerpts"):
+            sandbox.enable_knowledge(b, tmp_path / "empty")
+        src = tmp_path / "excerpts"
+        src.mkdir()
+        (src / "ig-dm.md").write_text("# excerpt\n", encoding="utf-8")
+        assert sandbox.enable_knowledge(b, src) == ["knowledge/excerpts/ig-dm.md"]
+        assert sandbox.agent_env(b, {"PATH": "x"})[sandbox.TIES_ENV] == "1" and sandbox.knowledge_hash(b) != before
     finally:
         sandbox.remove(b)
+
+
+def test_box_has_schemas_and_profile_hides_ties(box: sandbox.Box) -> None:
+    names = sorted(p.name for p in (box.box / "schemas").iterdir())
+    assert names == ["review-card.schema.json", "yamaa-codelists.schema.json", "yamaa-function.schema.json",
+                     "yamaa-project.schema.json", "yamaa-spec.schema.json"]
+    r = ctool(box, "profile", "--help")
+    assert "--ties" not in r.stdout and "--sample" in r.stdout
+
+
+def test_tool_log_is_kept_outside_the_box(box: sandbox.Box) -> None:
+    (box.box / "specs" / "bad.yaml").write_text('yamaa: "1.0"\ntype: spec\ninput:\n  X: ../../x.csv\n', encoding="utf-8")
+    ctool(box, "engine", "check", "specs/bad.yaml")
+    ctool(box, "profile", "inputs/odm/snapshot.xml", "--sample", "0")
+    code, out, _ = sandbox.run_tool(box, "card", "validate", "cards/none.json")
+    log = sandbox.tool_log(box)
+    assert [(e["caller"], e["args"][0], e["exit"]) for e in log] == [("agent", "engine", 2), ("agent", "profile", 0), ("runner", "card", 1)]
+    assert "leaves the run directory" in log[0]["refused"]
+    assert not _inside_box(box, box.tool_log)
+
+
+def _inside_box(box: sandbox.Box, p: Path) -> bool:
+    return box.box.resolve() in p.resolve().parents
 
 
 def test_bad_hash_unknown_arm_and_reuse_are_refused(bundle: Path, runs: Path, box: sandbox.Box) -> None:

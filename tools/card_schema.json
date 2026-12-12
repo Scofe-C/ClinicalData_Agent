@@ -13,7 +13,7 @@
     "summary": {"type": "string", "minLength": 1, "description": "What was done, in one or two plain sentences. The renderer appends how many items need the human."},
     "decisions_needed": {
       "type": "array",
-      "description": "ASK items: an ambiguity the rules do not settle. Apply the default and continue; with no default, leave the value null (default_used: null).",
+      "description": "Questions the rules and rulings do not settle. Apply a default and continue, and say which; with no default, leave the value null (default_used: null).",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -31,7 +31,7 @@
     },
     "data_issues": {
       "type": "array",
-      "description": "FLAG items: values that look like entry errors. They are kept as collected and only flagged.",
+      "description": "Values that look like entry errors. They are kept as collected and only flagged here.",
       "items": {
         "type": "object",
         "additionalProperties": false,

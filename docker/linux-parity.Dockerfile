@@ -29,6 +29,7 @@ COPY tools/ tools/
 COPY tests/ tests/
 COPY eval/ eval/
 COPY runner/ runner/
+COPY agent/prompts/ agent/prompts/
 COPY datagen/ datagen/
 COPY pipeline/decisions/ pipeline/decisions/
 

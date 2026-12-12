@@ -20,6 +20,8 @@ from pathlib import Path
 
 TOOLS = {"profile": "tools.profile", "engine": "tools.engine", "card": "tools.card"}
 ROOT_ENV = "CLINICAL_AGENT_ROOT"
+LOG_ENV = "CLINICAL_AGENT_LOG"        # set by the wrapper: a file outside the run directory
+CALLER_ENV = "CLINICAL_TOOL_CALLER"   # "runner" when the runner itself calls a tool
 
 
 def main(argv: list[str]) -> int:
@@ -37,12 +39,28 @@ def main(argv: list[str]) -> int:
     os.chdir(root)
     from tools import confine
 
+    # open the call log before the guard exists: the guard checks opens, so later writes go through
+    log = open(os.environ[LOG_ENV], "a", encoding="utf-8") if os.environ.get(LOG_ENV) else None   # noqa: SIM115
+    entry = {"caller": os.environ.get(CALLER_ENV, "agent"), "args": argv}
+    code = 2
+    try:
+        code = _dispatch(argv, root, home, confine, entry)
+        return code
+    finally:
+        entry["exit"] = code
+        if log is not None:
+            log.write(json.dumps(entry, ensure_ascii=False) + "\n")
+            log.close()
+
+
+def _dispatch(argv: list[str], root: Path, home: Path, confine: object, entry: dict) -> int:
     module = importlib.import_module(TOOLS[argv[0]])
     args = argv[1:]
     if argv[0] == "engine" and len(args) >= 2 and args[0] in ("check", "run"):
         try:
             confine.check_spec(Path(args[1]), root)
         except confine.ConfineError as exc:
+            entry["refused"] = str(exc)
             sys.stdout.write(json.dumps({"status": "refused", "error": str(exc)}) + "\n")
             return 2
     blocked: list[str] = []
@@ -50,7 +68,8 @@ def main(argv: list[str]) -> int:
     try:
         return int(module.main(args) or 0)
     finally:
-        if blocked:   # one line for the run's audit (the runner collects stderr)
+        if blocked:   # in the call log (authoritative) and on stderr (for the caller)
+            entry["guard_blocked"] = sorted(set(blocked))
             sys.stderr.write(json.dumps({"guard_blocked": sorted(set(blocked)), "count": len(blocked)}) + "\n")
 
 

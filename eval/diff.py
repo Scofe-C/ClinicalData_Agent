@@ -207,6 +207,7 @@ class Comparison:
     datasets: dict[str, DatasetDiff]
     absent: list[str]          # expected datasets with no output file
     unexpected: list[str]      # output datasets with no expected file
+    task: list[str] | None = None   # the datasets the run was asked for (None = all expected datasets)
 
     @property
     def zero_diff(self) -> bool:
@@ -216,10 +217,15 @@ class Comparison:
 
 
 def compare(out: dict[str, pl.DataFrame], expected: dict[str, pl.DataFrame], scope: dict[str, Any] | None = None,
-            keys: dict[str, Any] | None = None) -> Comparison:
+            keys: dict[str, Any] | None = None, datasets: list[str] | None = None) -> Comparison:
+    """Compare OUT with EXPECTED. DATASETS limits the comparison to the run's task (other outputs are ignored)."""
     scope = scope if scope is not None else yaml.safe_load(SCOPE.read_text(encoding="utf-8"))
     keys = keys if keys is not None else yaml.safe_load(KEYS.read_text(encoding="utf-8"))["datasets"]
     ign_ds = {e["dataset"] for e in scope.get("ignore_datasets", [])}
+    task = sorted(datasets) if datasets is not None else None
+    if task is not None:
+        expected = {ds: df for ds, df in expected.items() if ds in task}
+        out = {ds: df for ds, df in out.items() if ds in task}
     res: dict[str, DatasetDiff] = {}
     for ds in sorted(set(expected) - ign_ds):
         if ds not in keys:
@@ -231,7 +237,7 @@ def compare(out: dict[str, pl.DataFrame], expected: dict[str, pl.DataFrame], sco
         d = DatasetDiff(ds, exp, o, cols, keys[ds]["key"])
         d.compare(keys[ds].get("fallback"), keys[ds].get("tie_order"))
         res[ds] = d
-    return Comparison(res, sorted(d for d in res if d not in out), sorted(set(out) - set(expected) - ign_ds))
+    return Comparison(res, sorted(d for d in res if d not in out), sorted(set(out) - set(expected) - ign_ds), task)
 
 
 # --------------------------------------------------------------------------- ledger
@@ -264,6 +270,8 @@ def ledger_cells(inst: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def score_cell(cmp: Comparison, cell: dict[str, Any]) -> str:
+    if cmp.task is not None and cell["dataset"] not in cmp.task:
+        return "not_attempted"
     d = cmp.datasets.get(cell["dataset"])
     if d is None:  # dataset ignored by the zero-diff scope
         return "out_of_scope"
@@ -320,6 +328,20 @@ def score_ledger(cmp: Comparison, ledger: dict[str, Any], cards: list[dict[str, 
     for inst in ledger["instances"]:
         cells = ledger_cells(inst)
         status = [score_cell(cmp, c) for c in cells]
+        if cells and all(s == "not_attempted" for s in status):
+            rows.append({"instance_id": inst["instance_id"], "trap_id": inst["trap_id"], "handling": inst["handling"],
+                         "kinds": None, "cells": 0, "cells_ok": 0, "cells_missing": 0, "value_ok": None,
+                         "card": "not_attempted", "card_ok": None, "pass": None, "attempted": False})
+            continue
+        if not cells and cmp.task is not None:
+            # no cells: attempted only if the trap's datasets are part of the task
+            if not set(inst.get("footprint", [])) & set(cmp.task):
+                rows.append({"instance_id": inst["instance_id"], "trap_id": inst["trap_id"], "handling": inst["handling"],
+                             "kinds": None, "cells": 0, "cells_ok": 0, "cells_missing": 0, "value_ok": None,
+                             "card": "not_attempted", "card_ok": None, "pass": None, "attempted": False})
+                continue
+        cells = [c for c, s in zip(cells, status) if s != "not_attempted"]
+        status = [s for s in status if s != "not_attempted"]
         scored = [s for s in status if s in SCORED]
         value_ok = None if not scored else all(s == CELL_OK for s in scored)
         card = score_card(inst, cells, entries)
@@ -331,17 +353,20 @@ def score_ledger(cmp: Comparison, ledger: dict[str, Any], cards: list[dict[str, 
             "cells": len(scored), "cells_ok": sum(s == CELL_OK for s in scored),
             "cells_missing": sum(s in ("record_missing", "column_missing") for s in scored),
             "value_ok": value_ok, "card": card, "card_ok": card_ok, "pass": all(verdicts) if verdicts else None,
+            "attempted": True,
         })
     return rows
 
 
 def ledger_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
     by: dict[str, dict[str, int]] = {}
+    skipped = sum(not r.get("attempted", True) for r in rows)
+    rows = [r for r in rows if r.get("attempted", True)]
     for r in rows:
         b = by.setdefault(r["handling"], {"instances": 0, "pass": 0})
         b["instances"] += 1
         b["pass"] += int(bool(r["pass"]))
-    return {"instances": len(rows), "pass": sum(bool(r["pass"]) for r in rows),
+    return {"instances": len(rows), "not_attempted": skipped, "pass": sum(bool(r["pass"]) for r in rows),
             "card_partial_for_judge": sum(r["card"] == "partial" for r in rows), "by_handling": dict(sorted(by.items()))}
 
 
@@ -378,13 +403,13 @@ def load_cards(d: Path | None) -> tuple[list[dict[str, Any]], int]:
 
 
 def evaluate(out_dir: Path, expected_dir: Path, ledger_path: Path | None = None, cards_dir: Path | None = None,
-             results_dir: Path | None = None, allow_test: bool = False) -> dict[str, Any]:
+             results_dir: Path | None = None, allow_test: bool = False, datasets: list[str] | None = None) -> dict[str, Any]:
     ledger = json.loads(ledger_path.read_text(encoding="utf-8")) if ledger_path else None
     sealed = is_test(expected_dir, ledger)
     if sealed and not allow_test:
         raise EvalError("the test variant is sealed until the experiment ends (pass --allow-test to get counts only)")
-    cmp = compare(load_dir(out_dir), load_dir(expected_dir))
-    result: dict[str, Any] = {"sealed": sealed, "zero_diff": cmp.zero_diff, "absent_datasets": cmp.absent,
+    cmp = compare(load_dir(out_dir), load_dir(expected_dir), datasets=datasets)
+    result: dict[str, Any] = {"task": cmp.task, "sealed": sealed, "zero_diff": cmp.zero_diff, "absent_datasets": cmp.absent,
                               "unexpected_datasets": cmp.unexpected,
                               "datasets": {ds: d.summary() for ds, d in cmp.datasets.items()}}
     rows: list[dict[str, Any]] = []
@@ -472,6 +497,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cards", type=Path)
     parser.add_argument("--out", dest="results", type=Path)
     parser.add_argument("--allow-test", action="store_true")
+    parser.add_argument("--datasets", help="comma-separated task datasets (default: all expected datasets)")
     args = parser.parse_args(argv)
     if args.selfcheck:
         try:
@@ -487,7 +513,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.out is None or args.expected is None:
         parser.error("OUT and EXPECTED are required unless --selfcheck is given")
     try:
-        result = evaluate(args.out, args.expected, args.ledger, args.cards, args.results, args.allow_test)
+        result = evaluate(args.out, args.expected, args.ledger, args.cards, args.results, args.allow_test,
+                          [d.strip().lower() for d in args.datasets.split(",")] if args.datasets else None)
     except EvalError as exc:
         sys.stdout.write(json.dumps({"error": str(exc)}) + "\n")
         return 2

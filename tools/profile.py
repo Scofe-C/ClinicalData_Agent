@@ -8,12 +8,8 @@ Inputs:
         types and lengths its metadata declares;
     a dataset (.parquet): profiled per column (for example, the agent's own SDTM output).
 
---ties lists records of a repeating group (or of one subject in a dataset) that share a date
-value, which a sequence number would order arbitrarily. It belongs to the knowledge layer and
-is available only when the runner enables it for the run.
-
 Usage:
-    uv run python -m tools.profile PATH [--sample N] [--top K] [--ties] [--out FILE]
+    uv run python -m tools.profile PATH [--sample N] [--top K] [--out FILE]
 
 Output: JSON on stdout (or FILE). Exit status: 0 profiled, 2 refused or unreadable input.
 """
@@ -261,7 +257,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("path", type=Path)
     parser.add_argument("--sample", type=int, default=5, help="sample rows per item group or dataset (max 20)")
     parser.add_argument("--top", type=int, default=10, help="most frequent values per item (max 50)")
-    parser.add_argument("--ties", action="store_true", help="records sharing a date value (knowledge layer only)")
+    parser.add_argument("--ties", action="store_true",
+                        help="records of one group sharing a date value" if ties_enabled() else argparse.SUPPRESS)
     parser.add_argument("--out", type=Path)
     args = parser.parse_args(argv)
     try:

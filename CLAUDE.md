@@ -38,7 +38,7 @@ clinical-agent/           # = repo root (local folder name may differ)
 ├─ datagen/               # reverse generator, trap injector, trap ledger
 ├─ eval/                  # diff, attribution, A/B statistics
 ├─ tools/                 # CLI tools agents call (profile, engine, core, diff)
-├─ experiments/<run_id>/  # config.yaml, step outputs, review cards, results.parquet
+├─ experiments/<run_id>/  # config.yaml + values-free record.json; outputs, cards, transcripts, diffs stay under RUNS_DIR
 ├─ docs/experiment/       # trap catalog and other experiment design docs
 └─ tests/
 ../reference/             # expected outputs + sealed test ledger — OUTSIDE the repo
@@ -126,7 +126,7 @@ uv run --env-file .env python -m datagen.inject_traps --variant dev|test        
 uv run --env-file .env python -m datagen.inject_traps --check                    # test ledger still matches its lock (match/mismatch only)
 uv run --env-file .env python -m eval.diff <out> <expected> [--ledger L] [--cards DIR] [--out DIR]   # judge: cells + ledger + cards; test refused
 uv run --env-file .env python -m eval.diff --selfcheck dev                # expected/ledger consistency, counts only
-uv run python -m runner --config experiments/<cfg>.yaml                    (planned, P4)
+uv run --env-file .env python -m runner --config experiments/<cfg>.yaml   # repair loop R1-R3 + run record (test refused)
 uv run python -m tools.parity collect|compare ...                          # Windows/Linux parity (ADR 0002)
 uv run pytest
 ```

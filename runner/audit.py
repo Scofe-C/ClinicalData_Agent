@@ -127,3 +127,63 @@ def scrub_transcript(text: str, box: Path) -> str:
         clean = scrub(e, box)
         out.append(EMAIL.sub("<email>", json.dumps(clean, ensure_ascii=False, sort_keys=True)))
     return "\n".join(out) + ("\n" if out else "")
+
+
+def _yaml_docs(box: Path) -> list[tuple[str, dict[str, Any]]]:
+    out = []
+    for p in sorted(box.rglob("*.y*ml")):
+        rel = p.relative_to(box).as_posix()
+        if rel.startswith(("inputs/", "schemas/", "knowledge/", "decisions/", "rules/")):
+            continue
+        try:
+            doc = yaml.safe_load(p.read_text(encoding="utf-8"))
+        except (yaml.YAMLError, UnicodeDecodeError):
+            continue
+        if isinstance(doc, dict):
+            out.append((rel, doc))
+    return out
+
+
+def _function_calls(node: Any, column: str | None, found: list[tuple[str, str | None]]) -> None:
+    if isinstance(node, dict):
+        if isinstance(node.get("function"), dict) and node["function"].get("name"):
+            found.append((str(node["function"]["name"]), column))
+        for k, v in node.items():
+            _function_calls(v, node.get("name") if k == "derivation" else column, found)
+    elif isinstance(node, list):
+        for v in node:
+            _function_calls(v, column, found)
+
+
+def spec_audit(box: Path, engine_results: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """Callables and who calls them, function tests and their engine results, every data input of every spec."""
+    box = box.resolve()
+    docs = _yaml_docs(box)
+    funcs = {d.get("name"): (rel, d) for rel, d in docs if d.get("type") == "function"}
+    calls: list[tuple[str, str, str | None]] = []
+    inputs: list[dict[str, Any]] = []
+    for rel, d in docs:
+        if d.get("type") != "spec":
+            continue
+        found: list[tuple[str, str | None]] = []
+        _function_calls(d.get("columns", []), None, found)
+        calls += [(rel, f, c) for f, c in found]
+        for name, v in (d.get("input") or {}).items():
+            path = v.get("path") if isinstance(v, dict) else v
+            if not isinstance(path, str):
+                continue
+            target = (box / rel).parent.joinpath(path).resolve()
+            try:
+                trel = target.relative_to(box).as_posix()
+            except ValueError:
+                trel = None
+            inputs.append({"spec": rel, "input": str(name), "path": trel,
+                           "from_inputs": bool(trel and trel.startswith("inputs/"))})
+    callables = [{"function": n, "file": rel, "implementations": d.get("implementations"),
+                  "declared_tests": [t.get("id") for t in d.get("tests") or [] if isinstance(t, dict)],
+                  "called_by": sorted({f"{s}:{c}" for s, f, c in calls if f == n})} for n, (rel, d) in sorted(funcs.items())]
+    tests = [{"rule": i.get("rule"), "condition": i.get("condition"), "file": i.get("file"), "message": i.get("message")}
+             for r in engine_results or [] for i in (r or {}).get("issues", []) if str(i.get("rule", "")).startswith("FUNC")]
+    return {"callables": callables, "function_tests": tests, "spec_inputs": inputs,
+            "inputs_outside_inputs_dir": [i for i in inputs if not i["from_inputs"]],
+            "unknown_functions_called": sorted({f for _, f, _ in calls if f not in funcs})}

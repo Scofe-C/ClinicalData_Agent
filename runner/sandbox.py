@@ -2,8 +2,11 @@
 
 Layout under the runs root (RUNS_DIR, default: the system temp dir):
     <run_id>/box/        agent working directory: inputs/ (per arm, from the variant MANIFEST),
-                         decisions/, rules/, knowledge/ (knowledge layer only), specs/, output/, cards/
+                         decisions/, rules/, schemas/ (review card, yamaa file types),
+                         knowledge/ (added at R2 only: enable_knowledge), specs/, output/, cards/
     <run_id>/toolhome/   tools/ (read-only copy) and bin/ctool (the only commands the agent may run)
+    <run_id>/tool-log.jsonl   one line per ctool call (arguments, exit code, guard refusals),
+                         written by the launcher outside the box, so the agent cannot suppress it
 
 The variant name, the MANIFEST, datagen/ and anything judge-side never enter the box.
 The runs root must not sit below a directory holding a CLAUDE.md (it would be loaded as context).
@@ -30,6 +33,10 @@ STRIP_ENV = ("REFERENCE_DIR", "CDISC_STANDARDS_DIR", "CORE_DIR", "RUNS_DIR", "VI
              "PYTHONSTARTUP", "UV_PROJECT_ENVIRONMENT")
 TIES_ENV = "CLINICAL_AGENT_TIES"
 ROOT_ENV = "CLINICAL_AGENT_ROOT"
+LOG_ENV = "CLINICAL_AGENT_LOG"
+CALLER_ENV = "CLINICAL_TOOL_CALLER"
+EXCERPTS = REPO / "pipeline" / "standards" / "excerpts"
+YAMAA_SCHEMAS = ("spec", "project", "function", "codelists")
 WORK_DIRS = ("specs", "output", "cards")
 ALLOWED_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep",
                  "Bash(ctool profile:*)", "Bash(ctool engine:*)", "Bash(ctool card:*)"]
@@ -56,6 +63,10 @@ class Box:
     @property
     def ctool(self) -> Path:
         return self.toolhome / "bin" / "ctool"
+
+    @property
+    def tool_log(self) -> Path:
+        return self.run_dir / "tool-log.jsonl"
 
 
 # --------------------------------------------------------------------------- location
@@ -97,9 +108,10 @@ def _copy_tree(src: Path, dst: Path, rels: list[str]) -> None:
             rels.append(t.as_posix())
 
 
-def _wrapper(python: Path, launch: Path, box: Path) -> str:
+def _wrapper(python: Path, launch: Path, box: Path, log: Path) -> str:
     q = lambda p: "'" + p.as_posix().replace("'", "'\\''") + "'"   # noqa: E731
-    return f"#!/bin/sh\nexport {ROOT_ENV}={q(box)}\nexec {q(python)} -I {q(launch)} \"$@\"\n"
+    return (f"#!/bin/sh\nexport {ROOT_ENV}={q(box)}\nexport {LOG_ENV}={q(log)}\n"
+            f"exec {q(python)} -I {q(launch)} \"$@\"\n")
 
 
 def build(inputs_dir: Path, arm: str, run_id: str, root: Path, knowledge: bool = False,
@@ -128,8 +140,13 @@ def build(inputs_dir: Path, arm: str, run_id: str, root: Path, knowledge: bool =
     copied: list[str] = []
     _copy_tree(REPO / "pipeline" / "decisions", b.box / "decisions", copied)
     _copy_tree(REPO / "pipeline" / "rules", b.box / "rules", copied)
-    if knowledge:
-        _copy_tree(REPO / "pipeline" / "standards" / "excerpts", b.box / "knowledge" / "excerpts", copied)
+    schemas = b.box / "schemas"
+    schemas.mkdir(parents=True)
+    (schemas / "review-card.schema.json").write_bytes((REPO / "tools" / "card_schema.json").read_bytes())
+    import yamaa
+    for kind in YAMAA_SCHEMAS:
+        (schemas / f"yamaa-{kind}.schema.json").write_text(yamaa.schema(kind), encoding="utf-8", newline="\n")
+    copied += [p.as_posix() for p in sorted(schemas.iterdir())]
     for c in copied:
         rel = Path(c).relative_to(b.box).as_posix()
         b.files.append({"path": rel, "sha256": sha256((b.box / rel).read_bytes())})
@@ -144,9 +161,51 @@ def build(inputs_dir: Path, arm: str, run_id: str, root: Path, knowledge: bool =
         os.chmod(tools / name, stat.S_IREAD)
     bin_dir = b.toolhome / "bin"
     bin_dir.mkdir()
-    b.ctool.write_bytes(_wrapper(python or Path(sys.executable), tools / "launch.py", b.box.resolve()).encode("utf-8"))
+    b.ctool.write_bytes(_wrapper(python or Path(sys.executable), tools / "launch.py", b.box.resolve(),
+                                 b.tool_log.resolve()).encode("utf-8"))
     os.chmod(b.ctool, stat.S_IREAD | stat.S_IEXEC)
+    if knowledge:
+        enable_knowledge(b)
     return b
+
+
+def enable_knowledge(b: Box, source: Path = EXCERPTS) -> list[str]:
+    """The knowledge layer (R2): standards excerpts in the box and `profile --ties`. Refuses an empty layer."""
+    copied: list[str] = []
+    _copy_tree(source, b.box / "knowledge" / "excerpts", copied)
+    if not copied:
+        raise SandboxError("the knowledge layer has no excerpts (pipeline/standards/excerpts is empty or missing)")
+    for c in copied:
+        rel = Path(c).relative_to(b.box).as_posix()
+        b.files.append({"path": rel, "sha256": sha256((b.box / rel).read_bytes())})
+    b.knowledge = True
+    return [Path(c).relative_to(b.box).as_posix() for c in copied]
+
+
+def knowledge_hash(b: Box) -> str:
+    """What the agent could consult besides the data: rulings, rules, schemas, knowledge layer."""
+    parts = sorted(f["path"] + ":" + f["sha256"] for f in b.files if not f["path"].startswith("inputs/"))
+    return sha256("\n".join(parts).encode("utf-8"))
+
+
+def run_tool(b: Box, *args: str, timeout: int = 1800) -> tuple[int, dict[str, Any] | None, str]:
+    """Run a ctool command as the runner (same launcher, confinement and guard as the agent)."""
+    import subprocess
+
+    env = agent_env(b) | {ROOT_ENV: str(b.box.resolve()), LOG_ENV: str(b.tool_log.resolve()), CALLER_ENV: "runner"}
+    p = subprocess.run([sys.executable, "-I", str(b.toolhome / "tools" / "launch.py"), *args], cwd=b.box, env=env,
+                       capture_output=True, text=True, encoding="utf-8", timeout=timeout)
+    try:
+        out = json.loads(p.stdout)
+    except json.JSONDecodeError:
+        out = None
+    return p.returncode, out, p.stderr
+
+
+def tool_log(b: Box) -> list[dict[str, Any]]:
+    if not b.tool_log.is_file():
+        return []
+    return [json.loads(line) for line in b.tool_log.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
 def changed_tools(b: Box) -> list[str]:

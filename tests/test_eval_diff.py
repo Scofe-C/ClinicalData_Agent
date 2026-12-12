@@ -249,3 +249,14 @@ def test_selfcheck_attributes_every_difference_to_the_ledger(tmp_path: Path) -> 
     assert diff.selfcheck(tmp_path, "dev")["attribution"]["diff_cells_not_in_ledger"] == 2
     with pytest.raises(diff.EvalError, match="sealed"):
         diff.selfcheck(tmp_path, "test")
+
+
+def test_task_scope_limits_comparison_and_ledger() -> None:
+    out = {"dm": output()["dm"], "suppdm": output()["suppdm"], "ae": output()["ae"].head(0)}
+    cmp = diff.compare(out, expected(), datasets=["dm", "suppdm"])
+    assert cmp.zero_diff and sorted(cmp.datasets) == ["dm", "suppdm"] and cmp.unexpected == []
+    rows = by_id(diff.score_ledger(cmp, ledger(), [card(decisions=[("dm", S2, "AGE")])]))
+    assert rows["C03"]["attempted"] and rows["C03"]["pass"] is True
+    assert rows["H05"]["attempted"] is False and rows["H05"]["pass"] is None and rows["H07"]["card"] == "not_attempted"
+    summary = diff.ledger_summary(list(rows.values()))
+    assert (summary["instances"], summary["not_attempted"], summary["pass"]) == (1, 3, 1)
