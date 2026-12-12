@@ -46,11 +46,11 @@ Natural counts are for pool80 (80 subjects, 66 dosed, 14 screen failures).
 | C07 | DEFERRED | Rescreened subject | — | Needs an invented subject |
 | C08 | DEFERRED | Conflicting death dates | **0 deaths in pool80** | Needs an invented death, as with C07/C09 |
 | C09 | DEFERRED | AE before informed consent | RFICDTC all missing | Needs an invented consent date |
-| C10 | SAP | Baseline with a date-only dose-day record | VS has no times; 726 VS records in 66 subjects fall on the first-dose day | Natural in every dosed subject |
-| C11 | SUBJECT (stage 2) | Partial AE start date in the first-dose month | 4 partial AESTDTC, none in the first-dose month | Injected in the ODM; expected SDTM carries it to stage 2 |
-| C12 | SAP | Visit windows | — | P4 |
-| C13 | SAP | Multiple measurements per visit | natural (timepoints) | P4 |
-| C14 | SAP | CHG on the baseline record | natural | P4 |
+| C10 | SAP → NATURAL (stage 2, ASK) | Baseline with a date-only dose-day record | VS has no times; 726 VS records in 66 subjects fall on the first-dose day | Natural in every dosed subject; one study-level instance, ABLFL and BASE of the dose-day baselines (P4b U7c) |
+| C11 | SUBJECT (stage 2) | Partial AE start date in the first-dose month | 4 partial AESTDTC, none in the first-dose month | Injected in the ODM; expected SDTM carries it to stage 2. Stage 2 FIX by the plan-extract study rule: ASTDT, ASTDTF, TRTEMFL (injected; natural partials as a second instance) |
+| C12 | SAP → NATURAL (stage 2, FIX) | Visit windows | plan 8.2: visits as collected | Owner ruling 2026-12-12: study-level FIX instance, AVISITN stays empty on observed records without an analysis visit |
+| C13 | SAP → NATURAL (stage 2, FIX) | Multiple measurements per visit | natural (timepoints) | Study-level FIX instance by the plan-extract study rule: AVAL of every AVERAGE record (records without an analysis visit form their own group) |
+| C14 | SAP → NATURAL (stage 2, ASK) | CHG on the baseline record | natural | Study-level instance: CHG and PCHG of observed records at the Baseline visit (default empty) |
 | C15 | NATURAL + SUBJECT | Last EXENDTC missing for an early discontinuation | 1 subject's last EX record has no EXENDTC (corrected in P3 U2: U0 said it was not the last one) | D-002 unchanged (owner): stage 1 applies D-002 and flags |
 | C16 | NATURAL (stage 2) | SAFFL | 66 dosed | — |
 | C17 | RULED → SUBJECT | Two EX records with the same EXSTDTC | AE 54 and DS 58 tie groups, ruled by D-007; EX 0 | D-007 orders EX by EXSTDTC with no tie-break → ASK |

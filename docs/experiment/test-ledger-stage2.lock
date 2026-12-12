@@ -1,9 +1,15 @@
-# Pre-registration of the sealed stage-2 TEST ledger (P4b U5). Separate from test-ledger.lock (stage 1).
+# Pre-registration of the sealed stage-2 TEST ledger (P4b U5; ADAE and ADVS added in U7c) and the stage-2
+# metrics (agent/metrics/stage2-v1.yaml). Separate from test-ledger.lock (stage 1).
 # Verify: uv run --env-file .env python -m datagen.stage2_ledger --check   (match / mismatch only)
 # Re-frozen only by an owner-approved change.
-test_stage2_ledger_sha256: 463f44a1deed72750d7e4365f35bb78a174b2906bccfac23987765a327ea1496
+test_stage2_ledger_sha256: 8368455c14294dc13805ec0b183ca6829ec2e2dba9980fce8b1dd2cb708685b8
 test_expected_adsl_sha256: 99997a9b91035663d8460b1be7d0ed44f0505104af9c62eb077378bb20bf08ae
-source datagen/stage2_ledger.py: ebcf5a2cc4fe7664cafb6342ede2178a83c8d2b9772b03064baf82df0d97ef11
-source datagen/reference_derive_adam.py: 9e5b6280cc2a7cbf2a4b5c7736c9176ef8a7fdba68c868b5bb36f55c565b60fa
-source datagen/variable_coverage_adam.yaml: cc233d0da672705a88e67c9e43662cab248b24c223f31d3031507944b165a4be
-source datagen/zero_diff_scope.yaml: 5c7f730d85fccb328544c200a0b4631a84085607dc330de55987b5e314cf3b09
+test_expected_adae_sha256: 5c9950a438dbf9dc2af4c551547fdbcbde13cfd5626660c9ff18c8c1268333e4
+test_expected_advs_sha256: b7dfe81f492e8f3afb3d588cf692e9a2b84e1a67ce8107c80420a3cb081a79e4
+source datagen/stage2_ledger.py: 75e6a4e33b4d737ebcf8c9fce24f0b46df32501cacb9b313ccd93de241621d52
+source datagen/reference_derive_adam.py: a75563e016b293626b467b815ecf1e023ac2b4f9ec21a34e5fa1bddca069a5fc
+source datagen/variable_coverage_adam.yaml: e6dbeaf095b5139fbfb8981d4b99865ce653370687dc38ec892d9428f3321a88
+source datagen/zero_diff_scope.yaml: 224e6c3ba81a259dbbc49878a30686bbc91dbb58ca5ee7e402223bf990c42548
+source pipeline/sap/extract.md: 1d0f62d628b2e1ad074e625a8f4e189da19c2448fd64b9f9d1fca5ccd889a5d6
+source eval/diff.py: 1cd9bb8373d35df4f31ec837656a00273d126568c409cc4634abb9cb8b61935e
+source agent/metrics/stage2-v1.yaml: 6af770a3c79db38f2c3cfff6c64410af1322c4a53926068b3aeb871c14d2b2a8

@@ -19,3 +19,7 @@ datasets:
   suppae: {key: [USUBJID, IDVARVAL, QNAM]}
   suppds: {key: [USUBJID, IDVARVAL, QNAM]}
   adsl:   {key: [USUBJID]}
+  adae:   {key: [USUBJID, AESEQ]}
+  # observed records: VSSEQ identifies them (fallback, so a wrong ADT or AVISITN is one wrong cell);
+  # summary records (DTYPE = AVERAGE, no VSSEQ) are identified by their group
+  advs:   {key: [USUBJID, PARAMCD, DTYPE, VSSEQ, ADT, AVISITN], fallback: [USUBJID, PARAMCD, DTYPE, VSSEQ]}

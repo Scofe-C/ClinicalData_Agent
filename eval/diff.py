@@ -558,6 +558,59 @@ def selfcheck(ref: Path, variant: str) -> dict[str, Any]:
     }
 
 
+STAGE2_POOLS = {"dev": "pool80"}
+
+
+def selfcheck_stage2(ref: Path, variant: str) -> dict[str, Any]:
+    """Counts only, stage 2 (P4b U7c): every ledger cell (instances and carried) resolves to one expected ADaM record
+    and agrees with it; every difference between the clean pool's reference ADaM and the variant's expected ADaM is
+    a ledger cell, or an ADSL variable merged into ADAE/ADVS on a subject whose ADSL change is ledgered."""
+    if variant == "test":
+        raise EvalError("the test variant is sealed until the experiment ends")
+    ledger = json.loads((ref / "ledger" / f"{variant}-stage2.json").read_text(encoding="utf-8"))
+    exp = load_dir(ref / "expected" / variant / "adam")
+    same = compare(exp, exp)
+    carried = [c for r in ledger["carried"] for c in r["cells"]]
+    status: dict[str, int] = {}
+    for c in [c for i in ledger["instances"] for c in ledger_cells(i)] + carried:
+        s = score_cell(same, c)
+        status[s] = status.get(s, 0) + 1
+    led = {(c["dataset"], json.dumps(c["key"], sort_keys=True), c["var"])
+           for c in [c for i in ledger["instances"] for c in i["probe_cells"]] + carried}
+    adsl_changed = {json.loads(k)["USUBJID"] for ds, k, _ in led if ds == "adsl"}
+    stage1_subjects = {r["subject"] for r in ledger["carried"]}
+    clean = compare(load_dir(ref / STAGE2_POOLS[variant] / "adam"), exp)
+    unexplained: dict[str, int] = {}
+    merged_explained = records_outside = 0
+    for ds, d in clean.datasets.items():
+        merged = set(ledger.get("adsl_merged", {}).get(ds, []))
+        key = _record_key(ds)
+        rows = d.exp.select(["_E", *key])
+        ident = {r["_E"]: json.dumps({k: r[k] for k in key}, sort_keys=True) for r in rows.iter_rows(named=True)}
+        subj = dict(zip(rows["_E"].to_list(), rows["USUBJID"].to_list()))
+        diffs = [(r["_E"], r["var"]) for r in d.cells.select("_E", "var").iter_rows(named=True)]
+        gone = d.missing    # variant records the clean pool lacks: every filled cell must be ledgered
+        diffs += [(r["_E"], c) for r in gone.iter_rows(named=True) for c in d.cols if r[c] is not None and c not in key]
+        for e, var in diffs:
+            if (ds, ident[e], var) in led:
+                continue
+            if var in merged and subj[e] in adsl_changed:
+                merged_explained += 1
+                continue
+            unexplained[f"{ds}.{var}"] = unexplained.get(f"{ds}.{var}", 0) + 1
+        records_outside += d.extra.filter(~pl.col("USUBJID").is_in(list(stage1_subjects))).height
+    return {"variant": variant, "stage": 2, "self_zero_diff": same.zero_diff, "ledger_cells_by_status": dict(sorted(status.items())),
+            "attribution": {"diff_cells_not_in_ledger": sum(unexplained.values()), "not_in_ledger_by_variable": dict(sorted(unexplained.items())),
+                            "adsl_merged_cells_on_ledgered_subjects": merged_explained,
+                            "clean_records_lacking_outside_stage1_subjects": records_outside},
+            "clean_vs_variant": {ds: {"cells_differ": (s := d.summary())["cells_differ"], "missing_records": s["missing_records"],
+                                      "extra_records": s["extra_records"]} for ds, d in clean.datasets.items()}}
+
+
+def _record_key(ds: str) -> list[str]:
+    return yaml.safe_load(KEYS.read_text(encoding="utf-8"))["datasets"][ds]["key"]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="eval.diff", description=__doc__.splitlines()[0])
     parser.add_argument("out", type=Path, nargs="?")
@@ -566,6 +619,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ledger", type=Path)
     parser.add_argument("--cards", type=Path)
     parser.add_argument("--out", dest="results", type=Path)
+    parser.add_argument("--stage", type=int, choices=[1, 2], default=1, help="with --selfcheck: the stage-1 or stage-2 ledger")
     parser.add_argument("--allow-test", action="store_true")
     parser.add_argument("--datasets", help="comma-separated task datasets (default: all expected datasets)")
     args = parser.parse_args(argv)
@@ -574,7 +628,7 @@ def main(argv: list[str] | None = None) -> int:
             ref = os.environ.get("REFERENCE_DIR")
             if not ref:
                 raise EvalError("REFERENCE_DIR is not set (use uv run --env-file .env)")
-            out = selfcheck(Path(ref), args.selfcheck)
+            out = (selfcheck_stage2 if args.stage == 2 else selfcheck)(Path(ref), args.selfcheck)
         except EvalError as exc:
             sys.stdout.write(json.dumps({"error": str(exc)}) + "\n")
             return 2
