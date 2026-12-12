@@ -113,7 +113,7 @@ model id, prompt hashes, yamaa version + info, CORE version, data seed, knowledg
 ```
 uv sync                                   # install
 uv run python -m tools.engine selftest    # yamaa selftest + info
-uv run python -m tools.profile <dataset>  # data profile for agents            (planned, P4)
+uv run python -m tools.profile <odm.xml|dataset.parquet> [--ties]   # agent data profile; reads only inside the run; --ties only where the runner enables the knowledge layer
 uv run python -m tools.engine check|run <spec>
 uv run --env-file .env python -m datagen.fetch_reference [--lock]   # reference data -> $REFERENCE_DIR
 uv run --env-file .env python -m tools.core install|validate <dir> -s sdtmig -v 3-4 --out <report>

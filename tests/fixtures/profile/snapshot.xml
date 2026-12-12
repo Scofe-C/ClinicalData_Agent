@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic ODM for tests/test_profile.py: a CT value outside its codelist, an IsNull item, mixed date
+     shapes (partial and text), a numeric outlier, and two AE records sharing a start date. No real data. -->
+<ODM xmlns="http://www.cdisc.org/ns/odm/v1.3" ODMVersion="1.3.2" FileType="Snapshot"
+     FileOID="SYN.PROFILE" CreationDateTime="2026-12-12T00:00:00">
+  <Study OID="SYN">
+    <GlobalVariables><StudyName>S</StudyName><StudyDescription>S</StudyDescription><ProtocolName>S</ProtocolName></GlobalVariables>
+    <MetaDataVersion OID="MDV.1" Name="v1">
+      <ItemDef OID="IT.SEX" Name="SEX" DataType="text" Length="1"><CodeListRef CodeListOID="CL.SEX"/></ItemDef>
+      <ItemDef OID="IT.BRTHDTC" Name="BRTHDTC" DataType="partialDate"/>
+      <ItemDef OID="IT.WEIGHT" Name="WEIGHT" DataType="float"/>
+      <ItemDef OID="IT.AETERM" Name="AETERM" DataType="text" Length="20"/>
+      <ItemDef OID="IT.AESTDTC" Name="AESTDTC" DataType="text"/>
+      <CodeList OID="CL.SEX" Name="Sex" DataType="text">
+        <CodeListItem CodedValue="F"><Decode><TranslatedText>Female</TranslatedText></Decode></CodeListItem>
+        <CodeListItem CodedValue="M"><Decode><TranslatedText>Male</TranslatedText></Decode></CodeListItem>
+      </CodeList>
+    </MetaDataVersion>
+  </Study>
+  <ClinicalData StudyOID="SYN" MetaDataVersionOID="MDV.1">
+    <SubjectData SubjectKey="S01">
+      <StudyEventData StudyEventOID="SE.SCR">
+        <FormData FormOID="F.DM"><ItemGroupData ItemGroupOID="IG.DM">
+          <ItemData ItemOID="IT.SEX" Value="F"/><ItemData ItemOID="IT.BRTHDTC" Value="1940-03-02"/><ItemData ItemOID="IT.WEIGHT" Value="61.5"/>
+        </ItemGroupData></FormData>
+      </StudyEventData>
+      <StudyEventData StudyEventOID="SE.AE">
+        <FormData FormOID="F.AE">
+          <ItemGroupData ItemGroupOID="IG.AE" ItemGroupRepeatKey="1"><ItemData ItemOID="IT.AETERM" Value="HEADACHE"/><ItemData ItemOID="IT.AESTDTC" Value="2014-01-02"/></ItemGroupData>
+          <ItemGroupData ItemGroupOID="IG.AE" ItemGroupRepeatKey="2"><ItemData ItemOID="IT.AETERM" Value="RASH"/><ItemData ItemOID="IT.AESTDTC" Value="2014-01-02"/></ItemGroupData>
+          <ItemGroupData ItemGroupOID="IG.AE" ItemGroupRepeatKey="3"><ItemData ItemOID="IT.AETERM" Value="NAUSEA"/><ItemData ItemOID="IT.AESTDTC" Value="2014-01"/></ItemGroupData>
+        </FormData>
+      </StudyEventData>
+    </SubjectData>
+    <SubjectData SubjectKey="S02">
+      <StudyEventData StudyEventOID="SE.SCR">
+        <FormData FormOID="F.DM"><ItemGroupData ItemGroupOID="IG.DM">
+          <ItemData ItemOID="IT.SEX" Value="f"/><ItemData ItemOID="IT.BRTHDTC" Value="12-MAR-1938"/><ItemData ItemOID="IT.WEIGHT" Value="64"/>
+        </ItemGroupData></FormData>
+      </StudyEventData>
+      <StudyEventData StudyEventOID="SE.AE">
+        <FormData FormOID="F.AE">
+          <ItemGroupData ItemGroupOID="IG.AE" ItemGroupRepeatKey="1"><ItemData ItemOID="IT.AETERM" Value="DIZZINESS"/><ItemData ItemOID="IT.AESTDTC" Value="2014-02-11"/></ItemGroupData>
+        </FormData>
+      </StudyEventData>
+    </SubjectData>
+    <SubjectData SubjectKey="S03">
+      <StudyEventData StudyEventOID="SE.SCR">
+        <FormData FormOID="F.DM"><ItemGroupData ItemGroupOID="IG.DM">
+          <ItemData ItemOID="IT.SEX" Value="M"/><ItemData ItemOID="IT.BRTHDTC" IsNull="Yes"/><ItemData ItemOID="IT.WEIGHT" Value="66"/>
+        </ItemGroupData></FormData>
+      </StudyEventData>
+    </SubjectData>
+    <SubjectData SubjectKey="S04">
+      <StudyEventData StudyEventOID="SE.SCR">
+        <FormData FormOID="F.DM"><ItemGroupData ItemGroupOID="IG.DM">
+          <ItemData ItemOID="IT.SEX" Value="M"/><ItemData ItemOID="IT.BRTHDTC" Value="1945"/><ItemData ItemOID="IT.WEIGHT" Value="650"/>
+        </ItemGroupData></FormData>
+      </StudyEventData>
+    </SubjectData>
+    <SubjectData SubjectKey="S05">
+      <StudyEventData StudyEventOID="SE.SCR">
+        <FormData FormOID="F.DM"><ItemGroupData ItemGroupOID="IG.DM">
+          <ItemData ItemOID="IT.SEX" Value="F"/><ItemData ItemOID="IT.BRTHDTC" Value="1950-07"/><ItemData ItemOID="IT.WEIGHT" Value="63"/>
+        </ItemGroupData></FormData>
+      </StudyEventData>
+    </SubjectData>
+  </ClinicalData>
+</ODM>
