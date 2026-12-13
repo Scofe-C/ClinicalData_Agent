@@ -4,7 +4,7 @@
 - Context:
   - Stage 1 (`sdtm-mapper`) starts from an EDC export.
   - The experiment needs an ODM snapshot with a known correct mapping. P5 requires zero diff on it. P3 injects traps into it.
-  - The generator's design is the answer key. Thus the agent's inputs must stay separate from everything judge-side. This includes metadata that hints at the data's origin or at trap injection.
+  - The generator's design is the answer key. Thus the agent's inputs must stay separate from everything judge-side. This includes metadata that would hint at the data's origin or at trap injection.
 
 ## Decision
 1. **ODM reverse-generated from the reference pool** (`datagen/build_odm.py`, design `datagen/odm_design.yaml`; details in `docs/experiment/odm-design.md`).

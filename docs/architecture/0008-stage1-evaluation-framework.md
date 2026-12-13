@@ -5,7 +5,7 @@
 
 ## Decision
 1. **Isolation** (P4a U4).
-   - Each run gets a fresh sandbox outside the repo (`runner.sandbox`; `RUNS_DIR`, default the system temp dir). `runner.sandbox` refuses a runs root below a `CLAUDE.md`.
+   - Each run gets a fresh sandbox outside the repo (`runner.sandbox`; `RUNS_DIR`, default the system temp dir). A runs root below a `CLAUDE.md` is refused.
    - The sandbox holds only:
      - the arm's inputs, copied from the variant MANIFEST with hash checks;
      - rulings and rules;
@@ -60,7 +60,7 @@
      - `modelUsage` is cumulative per session, including resumed sessions, so the runner sums only the increase per session id;
      - `--max-budget-usd` applies per invocation (verified).
    - Data-bearing artifacts stay under the runs root: outputs, cards, scrubbed transcripts, cell diffs and `trajectory.md`.
-   - `experiments/<run_id>/` gets only the config and the values-free record. It is gitignored. Run configs in `experiments/*.yaml` are committed.
+   - `experiments/<run_id>/` gets only the config and the values-free record. This directory is gitignored. Run configs in `experiments/*.yaml` are committed.
 5. **Harness v2** is the default for experiments (P4a U6). It has three parts:
    - task message v2: the Bash rules and schema lookup;
    - `ctool schema` instead of reading 178 KB schemas;

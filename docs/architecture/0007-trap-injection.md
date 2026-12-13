@@ -3,7 +3,7 @@
 - Status: accepted (2026-12-11, P3)
 - Context: the experiment scores agents on pre-registered traps (`docs/experiment/trap-catalog.md`).
   - Each trap needs real instances in the agent's input.
-  - Each instance needs an expected output for the judge to compare against. It is computed before any agent runs.
+  - Each instance needs an expected output for the judge to compare against. It must be computed before any agent runs.
   - A test split must stay unseen until the experiment ends.
   - P2 delivered one clean study build (ADR 0006). P3 turns it into trap variants.
 

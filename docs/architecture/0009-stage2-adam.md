@@ -35,11 +35,10 @@
 4. **Stage-2 traps and ledger** (`datagen.stage2_ledger`, U5, U7c).
    - Stage 2 starts from the variant's EXPECTED SDTM (ADR 0007).
    - ADAE and ADVS tasks also get the variant's expected ADSL as an input. The MANIFEST marks it `withheld_for: [adsl]`, so it never enters a run that derives ADSL.
-   - Instances:
+   - Instances (cells are addressed by record key):
      - ADSL: C15 (ASK), C06 and C16 (FIX);
      - ADAE: C11 (FIX by the study rule);
      - ADVS: C10 and C14 (ASK) and C12, C13 (FIX). These last four are study-level (`subject: "*"`).
-     - Cells are addressed by record key.
    - Carried stage-1 changes:
      - are attributed per dataset by key;
      - a record whose key moved keeps its key parts as cells;
@@ -78,7 +77,7 @@
 What the runs show:
 - **The failures trace to the rules, not to engine use.**
   - ADAE: both models read D-019's "ADURN = AENDT − ASTDT + 1 when not negative" as "missing when negative" (1 record). The reference gives the negative difference.
-  - ADVS: both models lost about 4000–6000 cells on the unruled baseline (opus by Baseline visit; sonnet with summary records as baselines). For comparison, C10 itself is 1452 cells.
+  - ADVS: both models lost about 4000–6000 cells on the unruled baseline (opus by Baseline visit; sonnet with summary records as baselines), against 1452 cells for C10 itself.
   - Both models listed every one of these questions in `decisions_needed`.
 - **ASK handling works as designed:** C14 was logged with a different default (CHG = 0). So the value failed and the card matched.
 
@@ -87,7 +86,7 @@ What the runs show:
   - The questions cover baseline definition, change at baseline, duration wording, partial dates, visit windows and conflicting sources.
   - D-019 and the baseline rule are the first candidates.
 - **Design lesson for rules:**
-  - An open rule keeps one trap measurable. When the rule drives many derived variables, this costs far more than the trap.
+  - A rule may be left open to keep one trap measurable. If that rule drives many derived variables, this costs far more than the trap.
   - Unrule only the trap's own question (for C10: whether a date-only record on the first-dose day is pre-dose). State the rest.
 - **Reusable conventions** (see the section below):
   - The derivation questions that recur in every ADaM dataset are parameters of the engine (yamaa) and of admiral, not free text.
@@ -141,7 +140,7 @@ The column "This study" shows what the reference data does.
    - bounds act only inside the collected interval;
    - derive the date from the imputed datetime so both agree.
 4. Neither tool settles the study choices (baseline definition, change at baseline, windows, treatment end with a missing date).
-   - Each study must write them down.
+   - They must be written down per study.
    - The D-019 ambiguity and the ADVS baseline losses exposed this gap.
 
 **Candidate for the next phase (not decided):** a study conventions file.
@@ -189,7 +188,7 @@ Taken from the comparison with R Consortium Submissions Pilot 7 (same engine; re
     - The runner composes the define after each engine run.
     - It adds the findings to the round's conformance summary (the agent sees them).
   - `eval.define_agree` (judge-side, never shown): the agent's define against the expected data: described, type, length, mandatory, codelist, keys.
-    - Codelist applies only where the pilot ADaM define binds one.
+    - Codelist: where the pilot ADaM define binds one.
     - That define overlaps our data only partly: ADSL 19 of 48 variables.
   - Enabled per run config (`define: true`, stage 2, task-stage2.v5). Earlier runs stay comparable.
   - Pre-registered as M6 (define consistency) and M7 (define agreement) in `agent/metrics/stage2-v1.yaml`.
