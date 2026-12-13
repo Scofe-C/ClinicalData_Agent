@@ -1,18 +1,21 @@
 # ADR 0006: Stage-1 inputs — clean ODM, CRF A/B, design tables, visibility
 
 - Status: accepted (2026-12-11, P2)
-- Context: stage 1 (`sdtm-mapper`) starts from an EDC export. The experiment needs an ODM snapshot whose correct mapping is known: P5 requires zero diff on it, and P3 injects traps into it. The generator's design is the answer key, so the agent's inputs must be separated from everything judge-side. That includes metadata that would hint at the data's origin or at trap injection.
+- Context:
+  - Stage 1 (`sdtm-mapper`) starts from an EDC export.
+  - The experiment needs an ODM snapshot with a known correct mapping. P5 requires zero diff on it. P3 injects traps into it.
+  - The generator's design is the answer key. Thus the agent's inputs must stay separate from everything judge-side. This includes metadata that hints at the data's origin or at trap injection.
 
 ## Decision
 1. **ODM reverse-generated from the reference pool** (`datagen/build_odm.py`, design `datagen/odm_design.yaml`; details in `docs/experiment/odm-design.md`).
    - **ODM 1.3.2 Snapshot, no transactions.** S01 is ENGINE_LIMIT.
-   - **Only collected or coded values.** Derived variables are left to stage 1. Missing values produce no ItemData.
+   - **Only collected or coded values.** Stage 1 makes the derived variables. A missing value has no ItemData.
    - **CT submission values for categorical items.** S05 coding is a P3 trap.
    - **Horizontal VS** (one item per test per timepoint group); the agent transposes it.
    - **AE log repeat key = original entry order**, so AESEQ is reproducible.
    - **EDC unscheduled visit number item.** S04 is injected in P3.
-   - **Lossless read-back with yamaa**, required to be 100%.
-   - **Byte-deterministic output:** independent of process and of the pool's row order.
+   - **Lossless read-back with yamaa** must be 100%.
+   - **Byte-deterministic output:** the process and the pool's row order do not change it.
 2. **Agent-visible metadata is neutral.**
    - FileOID, study description, MetaDataVersion name and the file name (`odm/snapshot.xml`) say nothing about origin or traps.
    - P3 trap versions must use the same values.
@@ -35,7 +38,8 @@
    - Evidence, trap links and deliberately unruled variables (RFSTDTC, C02) are judge-side in `datagen/decision_audit.yaml`.
    - A ruling must not take over an ASK trap's measurement point (KNOWLEDGE K50).
 6. **Visibility and distribution.**
-   - Everything is generated under `$REFERENCE_DIR/inputs/<variant>/`: `clean` now; `dev` and `test` (trap variants) from P3 U4. Each variant is self-contained. The runner copies one variant's contents to the run's `inputs/`; the variant name never enters the run. (Amended P3 U4a.)
+   - Everything is generated under `$REFERENCE_DIR/inputs/<variant>/`: `clean` now; `dev` and `test` (trap variants) from P3 U4.
+   - Each variant is self-contained. The runner copies one variant's contents to the run's `inputs/`. The variant name never enters the run. (Amended P3 U4a.)
    - `inputs/<variant>/MANIFEST.json` (runner-only, never distributed) lists each file's sha256 and arms (A, B):
 
      | Visible to | Files |
@@ -66,14 +70,14 @@ uv run --env-file .env python -m datagen.build_inputs   # CRF, aCRF, design tabl
 ## Consequences
 - **P3** injects traps into a copy of this ODM.
   - The FileOID, file name and description stay identical.
-  - Provenance must be regenerated.
-  - Natural trap instances (C06, C17, S04, partial dates) are baselined first.
+  - P3 must regenerate provenance.
+  - P3 first baselines the natural trap instances (C06, C17, S04, partial dates).
 - **P4 runner.**
   - Distributes inputs from the MANIFEST by arm.
   - Never copies `datagen/`, the MANIFEST or provenance.
   - Feeds the zero-diff scope to `eval.diff`.
 - **New rulings must be cross-checked with the trap catalog,** and must keep the five-field form.
-- **Weak A/B contrast.** If the effect is too small to measure, the fallback is opaque ODM names. That requires a new ADR and rebuilding the ODM, design and rulings.
+- **Weak A/B contrast.** If the effect is too small to measure, the fallback is opaque ODM names. That needs a new ADR and a rebuild of the ODM, design and rulings.
 
 ## P2 gate (2026-12-11): passed
 | Gate item | Result | Evidence |

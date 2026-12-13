@@ -3,7 +3,7 @@
 - Status: accepted (2026-12-11, P3)
 - Context: the experiment scores agents on pre-registered traps (`docs/experiment/trap-catalog.md`).
   - Each trap needs real instances in the agent's input.
-  - Each instance needs an expected output the judge can compare against, computed before any agent runs.
+  - Each instance needs an expected output for the judge to compare against. It is computed before any agent runs.
   - A test split must stay unseen until the experiment ends.
   - P2 delivered one clean study build (ADR 0006). P3 turns it into trap variants.
 
@@ -24,7 +24,7 @@
      - the ASK defaults: C02 RFSTDTC = first dose; C03 AGE at RFSTDTC; S04 preceding scheduled VISITNUM + 0.01 × k; C17 collection order.
    - **Gate:** 0 differences from the reference on both clean pools.
    - The ground truth is the reference data. The public pilot define.xml documents only VSBLFL as ruled; AETRTEM, COMPLT* and EFFICACY are documented as "see SAP" (KNOWLEDGE K63).
-4. **Classification first** (`docs/experiment/trap-instance-plan.md`). The 38 catalog rows are classified as:
+4. **Classification first** (`docs/experiment/trap-instance-plan.md`). The plan puts the 38 catalog rows into these classes:
 
    | Class | Count | Traps |
    |---|---|---|
@@ -57,7 +57,7 @@
    - The test ledger is never opened before the experiment ends; tools print counts only.
    - `docs/experiment/test-ledger.lock` pre-registers it: the ledger sha256, the test ODM sha256 and every generator source hash.
    - `inject_traps --check` regenerates the test variant without writing and prints `match` or `mismatch`.
-   - Changing the lock requires an owner-approved change.
+   - A change to the lock needs owner approval.
 
 ## Layout
 ```
@@ -73,7 +73,10 @@ $REFERENCE_DIR/odm/metadata-study.json     frozen study build metadata
   - Scores ledger cells by kind: `exact` must match; `ask_default` must match the default **and** appear in `decisions_needed`.
   - Scores review-card entries by the instance's `review_card`.
   - R3 counterexamples come only from the dev variant.
-- **P4 SAP extract.** Brings the stage-2 traps C10–C14. The stage-2 input is the expected trapped SDTM, never an agent's output. The pilot SAP must be checked for the rules the define.xml leaves to it (D-011, D-012).
+- **P4 SAP extract.**
+  - Brings the stage-2 traps C10–C14.
+  - The stage-2 input is the expected trapped SDTM, never an agent's output.
+  - The pilot SAP must be checked for the rules the define.xml leaves to it (D-011, D-012).
 - **Changes to the study build** (design, rulings, generators) change the test ledger and need an owner-approved re-lock.
 - **Fixes during P3** (all with regression tests):
   - polars group order leaked into ItemDef order (K56);

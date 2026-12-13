@@ -5,7 +5,7 @@
 
 ## Decision
 1. **Isolation** (P4a U4).
-   - Each run gets a fresh sandbox outside the repo (`runner.sandbox`; `RUNS_DIR`, default the system temp dir). A runs root below a `CLAUDE.md` is refused.
+   - Each run gets a fresh sandbox outside the repo (`runner.sandbox`; `RUNS_DIR`, default the system temp dir). `runner.sandbox` refuses a runs root below a `CLAUDE.md`.
    - The sandbox holds only:
      - the arm's inputs, copied from the variant MANIFEST with hash checks;
      - rulings and rules;
@@ -26,7 +26,7 @@
    - Claude Code's persisted session directory for the box is deleted after the run.
    - Agent-visible excerpts are neutralized: no "used by" trap ids.
 2. **Repair loop** (owner rulings P4a U5, U7).
-   - **Unit.** A task is a domain plus its SUPP dataset. A task gets up to 3 rounds, and every task starts without the knowledge layer.
+   - **Unit.** A task is a domain plus its SUPP dataset. A task gets up to 3 rounds. Every task starts without the knowledge layer.
    - **Within a round:**
      1. an agent session;
      2. the runner runs the spec and CORE;
@@ -38,16 +38,16 @@
    - **R3** adds counterexamples `{dataset, key, var, out, expected}`: differing cells, missing records and unexpected records. R3 runs on dev and clean only.
    - **The test variant** is refused by the CLI. If it is ever run (P6), it stops after R2 and records counts only.
 3. **Eval** (`eval.diff`, P4a U2, U5, U6).
-   - **Pairing.** Records are paired by collected keys (`eval/record_keys.yaml`). Tied keys are paired by content; the fallback is `--SEQ`.
+   - **Pairing.** `eval.diff` pairs records by collected keys (`eval/record_keys.yaml`). It pairs tied keys by content; the fallback is `--SEQ`.
    - **Scope.**
-     - Cells are compared inside `zero_diff_scope.yaml` and only for the task's datasets.
+     - It compares cells inside `zero_diff_scope.yaml`, only for the task's datasets.
      - Ledger instances outside the task are `not_attempted`.
      - A column the output lacks counts only where the expected data has values (owner ruling U6).
-   - **Ledger scoring.** Cells are scored by kind: `exact`, or `ask_default` plus a card entry.
+   - **Ledger scoring.** It scores cells by kind: `exact`, or `ask_default` plus a card entry.
    - **Card matching** uses the structured keys. The levels are exact, wrong section, partial (sent to the judge) and absent.
    - **Self-check.** `--selfcheck dev` attributes every clean-vs-variant difference to the ledger. Expected parquet keeps `_ROW` so ledger rows resolve.
 4. **Run record** (`runner/record_schema.json`).
-   - Every field CLAUDE.md requires is mandatory; a record missing any of them is invalid.
+   - Every field CLAUDE.md requires is mandatory. A record without any one of them is invalid.
    - The record also includes:
      - the knowledge hash per round (`none` at R1);
      - the installed CORE version;
@@ -60,7 +60,7 @@
      - `modelUsage` is cumulative per session, including resumed sessions, so the runner sums only the increase per session id;
      - `--max-budget-usd` applies per invocation (verified).
    - Data-bearing artifacts stay under the runs root: outputs, cards, scrubbed transcripts, cell diffs and `trajectory.md`.
-   - `experiments/<run_id>/` gets only the config and the values-free record, and is gitignored. Run configs in `experiments/*.yaml` are committed.
+   - `experiments/<run_id>/` gets only the config and the values-free record. It is gitignored. Run configs in `experiments/*.yaml` are committed.
 5. **Harness v2** is the default for experiments (P4a U6). It has three parts:
    - task message v2: the Bash rules and schema lookup;
    - `ctool schema` instead of reading 178 KB schemas;
@@ -82,10 +82,10 @@
 
 ## Consequences
 - **P5 (human smoke) uses the same runner and eval** on the clean variant. A spec must reach zero difference.
-- **P6 runs the pilot allocation in `agent/metrics/v1.yaml`.** Changing the metrics, the harness default or the loop rules after that needs an owner-approved re-lock or a new metrics version.
+- **P6 runs the pilot allocation in `agent/metrics/v1.yaml`.** After that, a change to the metrics, the harness default or the loop rules needs an owner-approved re-lock or a new metrics version.
 - **Residual risks.**
-  - Native code reached from function implementations (for example ctypes) is not seen by the audit hook. It is covered by path confinement and audit flags only.
-  - The Bash allowlist relies on Claude Code's command parser. This was verified for 2.1.346; re-verify the probes on CLI upgrades.
+  - The audit hook does not see native code reached from function implementations (for example ctypes). Only path confinement and audit flags cover it.
+  - The Bash allowlist relies on Claude Code's command parser. This was verified for 2.1.346. Re-verify the probes on CLI upgrades.
   - The harness evidence is n=1 per model.
 - **Next harness candidate (v3, not done).** Trajectories show that engine trial-and-error dominates the first session: opus made 37 engine calls with 27 errors. Candidates are a minimal generic spec example or clearer engine errors.
 
